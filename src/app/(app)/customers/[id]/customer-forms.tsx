@@ -59,6 +59,30 @@ export function EditCustomerForm({
   locale?: Locale;
 }) {
   const [editing, setEditing] = useState(false);
+  // D4 (2026-11-29 deep test): every field is CONTROLLED, same trap as
+  // the new-customer form - a failed save reset the form element and the
+  // user's edits reverted to the saved values. State is (re)seeded from
+  // the customer prop each time editing starts, so reopening the form
+  // after a save shows the fresh values, not stale state.
+  const [nameValue, setNameValue] = useState(customer.name);
+  const [phoneValue, setPhoneValue] = useState(customer.phone ?? '');
+  const [emailValue, setEmailValue] = useState(customer.email ?? '');
+  const [addressValue, setAddressValue] = useState(customer.address ?? '');
+  const [provinceValue, setProvinceValue] = useState(customer.province ?? '');
+  const [postalCodeValue, setPostalCodeValue] = useState(customer.postalCode ?? '');
+  const [notesValue, setNotesValue] = useState(customer.notes ?? '');
+  const [tagsValue, setTagsValue] = useState(customer.tags ?? '');
+  const startEditing = () => {
+    setNameValue(customer.name);
+    setPhoneValue(customer.phone ?? '');
+    setEmailValue(customer.email ?? '');
+    setAddressValue(customer.address ?? '');
+    setProvinceValue(customer.province ?? '');
+    setPostalCodeValue(customer.postalCode ?? '');
+    setNotesValue(customer.notes ?? '');
+    setTagsValue(customer.tags ?? '');
+    setEditing(true);
+  };
   // Wrap the server action so a successful save also exits editing mode.
   // (Leaving the form open with a "saved" banner forced a manual cancel -
   // found 2026-10-06.) setState here runs in the action's async context,
@@ -75,7 +99,7 @@ export function EditCustomerForm({
 
   if (!editing) {
     return (
-      <Button variant="secondary" sm onClick={() => setEditing(true)}>
+      <Button variant="secondary" sm onClick={startEditing}>
         <Pencil size={14} /> Edit
       </Button>
     );
@@ -85,7 +109,7 @@ export function EditCustomerForm({
     <form action={formAction} className="space-y-4">
       <input type="hidden" name="id" value={customer.id} />
 
-      <Input label="Name *" name="name" required defaultValue={customer.name} />
+      <Input label="Name *" name="name" required value={nameValue} onChange={(e) => setNameValue(e.target.value)} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Input
@@ -93,13 +117,15 @@ export function EditCustomerForm({
           hint="e.g. +1 416 555 0100"
           name="phone"
           type="tel"
-          defaultValue={customer.phone ?? ''}
+          value={phoneValue}
+          onChange={(e) => setPhoneValue(e.target.value)}
         />
         <Input
           label="Email"
           name="email"
           type="email"
-          defaultValue={customer.email ?? ''}
+          value={emailValue}
+          onChange={(e) => setEmailValue(e.target.value)}
           placeholder="customer@example.com"
         />
       </div>
@@ -109,7 +135,8 @@ export function EditCustomerForm({
         <AddressAutocomplete
           name="address"
           rows={2}
-          defaultValue={customer.address ?? ''}
+          value={addressValue}
+          onChange={setAddressValue}
           className="input"
         />
       </label>
@@ -118,7 +145,8 @@ export function EditCustomerForm({
         <Select
           label="Province"
           name="province"
-          defaultValue={customer.province ?? ''}
+          value={provinceValue}
+          onChange={(e) => setProvinceValue(e.target.value)}
           options={[
             { value: '', label: '-' },
             ...CA_PROVINCES.map((p) => ({ value: p.code, label: p.name })),
@@ -128,18 +156,20 @@ export function EditCustomerForm({
           label="Postal code"
           hint="e.g. M5V 2T6"
           name="postalCode"
-          defaultValue={customer.postalCode ?? ''}
+          value={postalCodeValue}
+          onChange={(e) => setPostalCodeValue(e.target.value)}
           maxLength={7}
         />
       </div>
 
-      <Textarea label="Notes" name="notes" rows={3} defaultValue={customer.notes ?? ''} />
+      <Textarea label="Notes" name="notes" rows={3} value={notesValue} onChange={(e) => setNotesValue(e.target.value)} />
 
       <Input
         label="Tags"
         hint="Comma-separated, e.g. vip, senior"
         name="tags"
-        defaultValue={customer.tags ?? ''}
+        value={tagsValue}
+        onChange={(e) => setTagsValue(e.target.value)}
         maxLength={400}
       />
 

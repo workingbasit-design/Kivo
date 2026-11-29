@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useActionState } from 'react';
+import React, { useActionState, useState } from 'react';
 import { AlertCircle, ArrowLeft, UserPlus } from '@/components/icons';
 import { createCustomer } from '@/app/actions/customers';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
@@ -12,6 +12,20 @@ import { PageTitle } from '../../_components/PageTitle';
 export default function NewCustomerForm() {
   const [state, formAction, isPending] = useActionState(createCustomer, {});
   const { t } = useResolvedT();
+  // D4 (2026-11-29 deep test): every field is CONTROLLED. useActionState
+  // resets the form element when the server action returns - even an
+  // application-level { error } - which wiped the typed name/email/phone
+  // after any validation failure (same trap as the $0 job price, fixed in
+  // JobForm 2026-10-28). State-owned values survive the reset, so a
+  // failed save keeps what the user typed.
+  const [nameValue, setNameValue] = useState('');
+  const [phoneValue, setPhoneValue] = useState('');
+  const [emailValue, setEmailValue] = useState('');
+  const [addressValue, setAddressValue] = useState('');
+  const [provinceValue, setProvinceValue] = useState('');
+  const [postalCodeValue, setPostalCodeValue] = useState('');
+  const [notesValue, setNotesValue] = useState('');
+  const [tagsValue, setTagsValue] = useState('');
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -31,6 +45,8 @@ export default function NewCustomerForm() {
             required
             placeholder={t('t10money.custNamePh')}
             autoComplete="name"
+            value={nameValue}
+            onChange={(e) => setNameValue(e.target.value)}
           />
 
           <div className="grid sm:grid-cols-2 gap-5">
@@ -40,6 +56,8 @@ export default function NewCustomerForm() {
               name="phone"
               type="tel"
               autoComplete="tel"
+              value={phoneValue}
+              onChange={(e) => setPhoneValue(e.target.value)}
             />
             <Input
               label={t('t10money.custEmail')}
@@ -47,6 +65,8 @@ export default function NewCustomerForm() {
               type="email"
               placeholder={t('t10money.custEmailPh')}
               autoComplete="email"
+              value={emailValue}
+              onChange={(e) => setEmailValue(e.target.value)}
             />
           </div>
 
@@ -57,6 +77,8 @@ export default function NewCustomerForm() {
               rows={2}
               placeholder={t('t10money.custAddressPh')}
               className="input"
+              value={addressValue}
+              onChange={setAddressValue}
             />
           </label>
 
@@ -64,7 +86,8 @@ export default function NewCustomerForm() {
             <Select
               label={t('t10money.custProvince')}
               name="province"
-              defaultValue=""
+              value={provinceValue}
+              onChange={(e) => setProvinceValue(e.target.value)}
               options={[
                 { value: '', label: '-' },
                 ...CA_PROVINCES.map((p) => ({ value: p.code, label: p.name })),
@@ -76,6 +99,8 @@ export default function NewCustomerForm() {
               name="postalCode"
               autoComplete="postal-code"
               maxLength={7}
+              value={postalCodeValue}
+              onChange={(e) => setPostalCodeValue(e.target.value)}
             />
           </div>
 
@@ -85,6 +110,8 @@ export default function NewCustomerForm() {
             name="notes"
             rows={3}
             placeholder={t('t10money.custNotesPh')}
+            value={notesValue}
+            onChange={(e) => setNotesValue(e.target.value)}
           />
 
           <Input
@@ -92,6 +119,8 @@ export default function NewCustomerForm() {
             hint={t('t10money.custTagsHint')}
             name="tags"
             maxLength={400}
+            value={tagsValue}
+            onChange={(e) => setTagsValue(e.target.value)}
           />
 
           {state?.error && (

@@ -129,7 +129,11 @@ export default function InvoiceActions({
         </div>
       )}
 
-      {remaining > 0 && (
+      {/* D1 (2026-11-29 deep test): the Record payment form must not render
+          on a voided invoice - before this gate it stayed fully usable and
+          recording a payment flipped the badge Void -> Partially paid. The
+          server action rejects it too; the form simply never offers it. */}
+      {remaining > 0 && status !== 'VOID' && (
         <form
           action={payAction}
           onSubmit={(e) => {

@@ -173,22 +173,30 @@ async function handleCheckoutCompleted(
 
     const paidCents =
       invoice.payments.reduce((s, p) => s + p.amountCents, BigInt(0)) + paymentCents;
-    const status = deriveInvoiceStatus(centsToDollars(invoice.totalCents), centsToDollars(paidCents));
-    await prisma.invoice.update({
-      where: { id: invoice.id, businessId: invoice.businessId },
-      data: {
-        status,
-        // paidAt marks FULL payment honestly: set only when the invoice just
-        // became PAID and has no timestamp yet. Partials keep it null; an
-        // already-paid invoice keeps its original timestamp.
-        ...(status === 'PAID' && !invoice.paidAt ? { paidAt: new Date() } : {}),
-        // First completed payment intent wins as the invoice-level
-        // idempotency reference.
-        ...(!invoice.stripePaymentIntentId && info.paymentIntentId
-          ? { stripePaymentIntentId: info.paymentIntentId }
-          : {}),
-      },
-    });
+    // D1 (2026-11-29 deep test): a Stripe payment landing after the pro
+    // voided the invoice must not resurrect it. The payment row above is
+    // still recorded (real money moved - the audit trail keeps it), but a
+    // voided invoice keeps its VOID status; the pro handles the money
+    // (refund / re-invoice) instead of the webhook silently un-voiding it.
+    // The receipt notice below still fires so the owner sees the money.
+    if (invoice.status !== 'VOID' && !invoice.voidedAt) {
+      const status = deriveInvoiceStatus(centsToDollars(invoice.totalCents), centsToDollars(paidCents));
+      await prisma.invoice.update({
+        where: { id: invoice.id, businessId: invoice.businessId },
+        data: {
+          status,
+          // paidAt marks FULL payment honestly: set only when the invoice just
+          // became PAID and has no timestamp yet. Partials keep it null; an
+          // already-paid invoice keeps its original timestamp.
+          ...(status === 'PAID' && !invoice.paidAt ? { paidAt: new Date() } : {}),
+          // First completed payment intent wins as the invoice-level
+          // idempotency reference.
+          ...(!invoice.stripePaymentIntentId && info.paymentIntentId
+            ? { stripePaymentIntentId: info.paymentIntentId }
+            : {}),
+        },
+      });
+    }
 
     // In-app receipt notice to the owner.
     if (paymentId) {

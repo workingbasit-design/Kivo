@@ -25,7 +25,7 @@
  * A zero-price job with no invoice just flips status - nothing to record.
  */
 import { prisma } from './prisma.ts';
-import { sumMoneyPayments } from './invoice-status.ts';
+import { isVoidedInvoice, sumMoneyPayments } from './invoice-status.ts';
 import { nextDocumentNumber } from './numbering.ts';
 
 export type PrismaTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -46,6 +46,8 @@ export async function settleJobPaidTx(
     select: {
       id: true,
       totalCents: true,
+      status: true,
+      voidedAt: true,
       payments: { select: { amountCents: true, status: true } },
     },
     orderBy: { createdAt: 'desc' },
@@ -110,6 +112,9 @@ export async function settleJobPaidTx(
   }
 
   for (const inv of invoices) {
+    // D1 (2026-11-29 deep test): never settle money against a voided
+    // invoice - marking the job paid must not resurrect it to PAID.
+    if (isVoidedInvoice(inv)) continue;
     // Voided payments are not money: settle the genuine outstanding balance.
     const paidCents = sumMoneyPayments(inv.payments);
     const outstandingCents = inv.totalCents - paidCents;

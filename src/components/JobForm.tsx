@@ -145,8 +145,15 @@ export default function JobForm({
   useEffect(() => {
     if (state?.error) toast.error(state.error);
   }, [state]);
+  // D3 (2026-11-29 deep test): never silently default to the first
+  // customer. Before this, creating a job without touching the customer
+  // select submitted customers[0] and the job was misassigned with no
+  // warning. No initial customer now means "none selected": the '' option
+  // below forces an explicit choice (native `required` + the server's
+  // "Customer is required"). Only a business with zero customers keeps
+  // the '__NEW__' inline-create default.
   const [customerChoice, setCustomerChoice] = useState<string>(
-    initial?.customerId ?? (customers[0]?.id ?? '__NEW__')
+    initial?.customerId ?? (customers.length === 0 ? '__NEW__' : '')
   );
   // Switching customers resets the property link (a property belongs to
   // exactly one customer) — except when switching back to the job's
@@ -205,9 +212,11 @@ export default function JobForm({
       <Select
         label={jobsL('customer')}
         name="customerId"
+        required
         value={customerChoice}
         onChange={(e) => onCustomerChange(e.target.value)}
         options={[
+          { value: '', label: T('formSelectCustomerOption') },
           ...liveCustomers.map((c) => ({ value: c.id, label: c.name })),
           { value: '__NEW__', label: T('formNewCustomerOption') },
         ]}

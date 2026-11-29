@@ -15,6 +15,7 @@ import { dollarsToCents, centsToDollars, formatCents } from '@/lib/money';
 import {
   deriveInvoiceStatus,
   deriveStatusFromPayments,
+  isVoidedInvoice,
   sumMoneyPayments,
 } from '@/lib/invoice-status';
 import { isValidVoidReason } from '@/lib/voiding';
@@ -634,18 +635,32 @@ export async function voidPayment(
       },
     });
     // A voided invoice keeps its VOID status - never derive it back.
-    if (invoice && !invoice.voidedAt && invoice.status !== 'VOID') {
-      const newStatus = deriveStatusFromPayments(
-        invoice.totalCents,
-        invoice.payments
-      );
-      await tx.invoice.update({
-        where: { id: payment.invoiceId, businessId },
-        // invoicePaidUpdate stamps paidAt exactly when the invoice becomes
-        // fully paid; paidAt is never cleared (a fully-paid invoice stays
-        // fully paid) - see src/lib/invoice-paid.ts.
-        data: invoicePaidUpdate(newStatus),
-      });
+    // D2 (2026-11-29 deep test): a payment recorded on a voided invoice
+    // before the recordPayment guard flipped its stored status to a live
+    // value while voidedAt stayed set, so voiding that payment left the
+    // drifted badge in place. Voiding a payment is the moment the drift
+    // is repaired: a voided invoice always shows VOID again.
+    if (invoice) {
+      if (isVoidedInvoice(invoice)) {
+        if (invoice.status !== 'VOID') {
+          await tx.invoice.update({
+            where: { id: payment.invoiceId, businessId },
+            data: { status: 'VOID' },
+          });
+        }
+      } else {
+        const newStatus = deriveStatusFromPayments(
+          invoice.totalCents,
+          invoice.payments
+        );
+        await tx.invoice.update({
+          where: { id: payment.invoiceId, businessId },
+          // invoicePaidUpdate stamps paidAt exactly when the invoice becomes
+          // fully paid; paidAt is never cleared (a fully-paid invoice stays
+          // fully paid) - see src/lib/invoice-paid.ts.
+          data: invoicePaidUpdate(newStatus),
+        });
+      }
     }
   });
 
@@ -787,6 +802,16 @@ export async function recordPayment(
       },
     });
     if (!invoice) return { error: 'Invoice not found.' };
+
+    // D1 (2026-11-29 deep test): a voided invoice never accepts a payment.
+    // Before this guard, recording a payment here flipped the stored
+    // status VOID -> PARTIALLY PAID/PAID while the void flag persisted, so
+    // the badge showed a live status on a voided invoice (and the money
+    // counted in "Collected"). The lock above already serializes this
+    // check with the balance read.
+    if (isVoidedInvoice(invoice)) {
+      return { error: 'This invoice is voided. Payments cannot be recorded against a voided invoice.' };
+    }
 
     // Voided (and other non-COMPLETED) payments are not money: after a void,
     // the replacement payment must not be rejected as "already paid in full"

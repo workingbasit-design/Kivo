@@ -56,3 +56,39 @@ export function deriveStatusFromPayments(
 ): InvoicePaymentStatus {
   return deriveInvoiceStatus(totalCents, sumMoneyPayments(payments));
 }
+
+/**
+ * A voided invoice never accepts money and never shows a live status.
+ *
+ * D1/D2 (2026-11-29 deep test): recording a payment on a voided invoice
+ * flipped its stored status VOID -> PARTIALLY PAID/PAID while the void
+ * flag persisted, so re-void errored "already voided" while the badge
+ * showed a live status - and voiding that payment left the drifted badge
+ * in place. Both guards below key on the same predicate: status VOID
+ * OR voidedAt set (either one alone means voided; the drift proved the
+ * two can disagree).
+ */
+export function isVoidedInvoice(invoice: {
+  status: string;
+  voidedAt?: Date | null;
+}): boolean {
+  return invoice.status === 'VOID' || invoice.voidedAt != null;
+}
+
+/**
+ * Status an invoice must show after a payment change. A voided invoice
+ * always shows VOID, even if money moved against it before the
+ * recordPayment guard existed - the money row stays for the audit trail,
+ * the displayed status never resurrects.
+ */
+export function statusAfterPaymentChange(
+  invoice: {
+    status: string;
+    voidedAt?: Date | null;
+    totalCents: bigint;
+  },
+  payments: { amountCents: bigint; status: string }[],
+): InvoicePaymentStatus | 'VOID' {
+  if (isVoidedInvoice(invoice)) return 'VOID';
+  return deriveStatusFromPayments(invoice.totalCents, payments);
+}
