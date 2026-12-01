@@ -624,8 +624,8 @@ const fragment = {
         directoryOptInHint: 'Customers can find your profile, services, reviews and send you quote requests.',
         directoryStatusLive: 'Your listing is live in the directory.',
         directoryStatusPending:
-          'Verification pending — your listing stays unpublished until it is approved.',
-        directoryStatusRejected: 'Verification was not approved — your listing is not public.',
+          'Verification pending. Your listing stays unpublished until it is approved.',
+        directoryStatusRejected: 'Verification was not approved. Your listing is not public.',
         directoryStatusLink: 'View directory profile',
         directoryHide: 'Hide my exact address',
         directoryHideHint: 'Show only your area/city on the public profile instead of the full address.',
@@ -1363,8 +1363,8 @@ const fragment = {
         directoryOptInHint: 'Les clients peuvent trouver votre profil, vos services, vos avis et vous envoyer des demandes de devis.',
         directoryStatusLive: 'Votre inscription est en ligne dans le répertoire.',
         directoryStatusPending:
-          'Vérification en attente — votre inscription reste non publiée jusqu’à son approbation.',
-        directoryStatusRejected: 'Vérification non approuvée — votre inscription n’est pas publique.',
+          'Vérification en attente. Votre inscription reste non publiée jusqu’à son approbation.',
+        directoryStatusRejected: 'Vérification non approuvée. Votre inscription n’est pas publique.',
         directoryStatusLink: 'Voir le profil du répertoire',
         directoryHide: 'Masquer mon adresse exacte',
         directoryHideHint: 'Afficher seulement votre secteur/ville sur le profil public au lieu de l’adresse complète.',
