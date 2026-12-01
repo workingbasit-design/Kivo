@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { updateBusinessSettings, type SettingsResult } from '@/app/actions/settings';
 import { Button, Card, Input, Select, Textarea } from '@/components/kit';
 import { CA_PROVINCES } from '@/lib/tax';
+import { directoryListingStatus, type ClaimStatus } from '@/lib/directory-claim';
 import { WEEK_DAYS, parseWorkingHours, type DayKey } from '@/lib/working-hours';
 import { useResolvedT } from '@/hooks/useResolvedLocale';
 import { TimeField } from '@/components/TimeField';
@@ -27,6 +28,11 @@ export type BusinessFormData = {
   taxRegion: string;
   directoryOptIn: boolean;
   directoryHideAddress: boolean;
+  /** Deep-test 2026-12-01 (D4): verification state shown next to the opt-in,
+      so the toggle never promises a public listing while approval is pending.
+      ISO string (or null) so the server component can pass a Date through. */
+  directoryVerifiedAt: string | null;
+  directoryClaimStatus: ClaimStatus | null;
   /** M2: registered with the CRA to collect GST/HST. */
   gstHstRegistered: boolean;
 };
@@ -142,6 +148,20 @@ export default function SettingsForm({
   heading?: ReactNode;
 }) {
   const { t, locale } = useResolvedT();
+  // Deep-test 2026-12-01 (D4): show the directory verification state next
+  // to the opt-in toggle, so the toggle never promises a public listing
+  // while approval is still pending.
+  const listingStatus = directoryListingStatus(
+    business.directoryOptIn,
+    business.directoryVerifiedAt,
+    business.directoryClaimStatus
+  );
+  const listingStatusKey =
+    listingStatus === 'live'
+      ? 't10misc.settings.directoryStatusLive'
+      : listingStatus === 'rejected'
+        ? 't10misc.settings.directoryStatusRejected'
+        : 't10misc.settings.directoryStatusPending';
   const [state, formAction, isPending] = useActionState<SettingsResult, FormData>(
     updateBusinessSettings,
     {}
@@ -275,6 +295,14 @@ export default function SettingsForm({
             <span className="text-xs text-ink">
               <span className="font-semibold">{t('t10misc.settings.directoryOptIn')}</span>
               <span className="block text-ink-2 mt-0.5">{t('t10misc.settings.directoryOptInHint')}</span>
+              {business.directoryOptIn && listingStatus !== 'off' && (
+                <span className="block mt-1.5">
+                  <span className="font-semibold">{t(listingStatusKey)}</span>{' '}
+                  <a href="/directory-profile" className="font-semibold underline">
+                    {t('t10misc.settings.directoryStatusLink')}
+                  </a>
+                </span>
+              )}
             </span>
           </label>
           <label className="flex items-start gap-2.5 cursor-pointer">

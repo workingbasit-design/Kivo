@@ -23,6 +23,27 @@ export function isListingPublic(
   return directoryOptIn === true && directoryVerifiedAt != null;
 }
 
+export type DirectoryListingStatus = 'live' | 'pending' | 'rejected' | 'off';
+
+/**
+ * Owner-facing listing state for Settings (deep-test 2026-12-01, D4):
+ * the directory opt-in toggle used to promise findability with no visible
+ * verification state, so an opted-in but unapproved business looked
+ * broken (the public directory stayed empty by design - listings need a
+ * human-approved claim). Verified wins over a stale claim row: approval
+ * sets directoryVerifiedAt, and a later rejection clears it.
+ */
+export function directoryListingStatus(
+  directoryOptIn: boolean,
+  directoryVerifiedAt: Date | string | null | undefined,
+  claimStatus: ClaimStatus | null | undefined
+): DirectoryListingStatus {
+  if (directoryOptIn !== true) return 'off';
+  if (directoryVerifiedAt != null) return 'live';
+  if (claimStatus === 'REJECTED') return 'rejected';
+  return 'pending';
+}
+
 /**
  * Parse the BookingPage.serviceAreas JSON column into a clean string list.
  * Never throws - malformed data yields an empty list, not a crash.

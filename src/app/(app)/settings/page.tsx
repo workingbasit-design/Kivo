@@ -33,6 +33,7 @@ import { t } from '@/lib/i18n';
 import NotificationSettingsForm from '@/components/NotificationSettingsForm';
 import PushSettingsCard from '@/components/PushSettingsCard';
 import { parseSettings } from '@/lib/notifications';
+import type { ClaimStatus } from '@/lib/directory-claim';
 import { parseFlags, isFlagOn, FLAG_NOTIFICATIONS } from '@/lib/feature-flags';
 import { EXPORT_TYPES } from '@/lib/export';
 import SettingsSearch from '@/components/SettingsSearch';
@@ -83,6 +84,7 @@ export default async function SettingsPage() {
       taxRegion: true,
       gstHstRegistered: true,
       directoryOptIn: true,
+      directoryVerifiedAt: true,
       directoryHideAddress: true,
       notificationSettings: true,
       featureFlags: true,
@@ -119,6 +121,13 @@ export default async function SettingsPage() {
   const bookingPage = await prisma.bookingPage.findUnique({
     where: { businessId },
     select: { slug: true, enabled: true },
+  });
+
+  // Deep-test 2026-12-01 (D4): the directory opt-in toggle promises
+  // findability, so Settings shows the verification state next to it.
+  const directoryClaim = await prisma.directoryClaim.findUnique({
+    where: { businessId },
+    select: { status: true },
   });
 
   let specialtiesText = '';
@@ -179,6 +188,10 @@ export default async function SettingsPage() {
                 taxRegion: business.taxRegion ?? '',
                 gstHstRegistered: business.gstHstRegistered,
                 directoryOptIn: business.directoryOptIn,
+                directoryVerifiedAt: business.directoryVerifiedAt
+                  ? business.directoryVerifiedAt.toISOString()
+                  : null,
+                directoryClaimStatus: (directoryClaim?.status ?? null) as ClaimStatus | null,
                 directoryHideAddress: business.directoryHideAddress,
               }}
               heading={
