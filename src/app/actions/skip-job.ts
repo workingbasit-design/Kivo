@@ -23,10 +23,11 @@ export async function skipJob(jobId: string): Promise<Result> {
   if (!job) return { error: 'Job not found.' };
   if (job.skippedAt) return { error: 'Already skipped.' };
 
-  await prisma.job.update({
-    where: { id: jobId },
+  const updated = await prisma.job.updateMany({
+    where: { id: jobId, businessId },
     data: { skippedAt: new Date() },
   });
+  if (updated.count !== 1) return { error: 'Job not found.' };
 
   revalidatePath('/jobs');
   revalidatePath('/schedule');
@@ -49,10 +50,11 @@ export async function unskipJob(jobId: string): Promise<Result> {
   if (!job) return { error: 'Job not found.' };
   if (!job.skippedAt) return { error: 'Not skipped.' };
 
-  await prisma.job.update({
-    where: { id: jobId },
+  const updated = await prisma.job.updateMany({
+    where: { id: jobId, businessId },
     data: { skippedAt: null },
   });
+  if (updated.count !== 1) return { error: 'Job not found.' };
 
   revalidatePath('/jobs');
   revalidatePath('/schedule');
