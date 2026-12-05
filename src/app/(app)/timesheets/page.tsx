@@ -26,10 +26,14 @@ import { t } from '@/lib/i18n';
 import { PageTitle } from '../_components/PageTitle';
 import { EmptyState, Card, Select, DateField, Button } from '@/components/kit';
 
-function formatClockTime(d: Date | string, locale: string): string {
+// 2026-12-05: render entry times in the BUSINESS timezone. The old bare
+// toLocaleTimeString used the server-local zone (UTC on Vercel), so a
+// 10:05 a.m. Toronto clock-in rendered as "03:05 p.m." on /timesheets.
+function formatClockTime(d: Date | string, locale: string, timeZone?: string | null): string {
   return new Date(d).toLocaleTimeString(localeDateTag(locale), {
     hour: '2-digit',
     minute: '2-digit',
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
@@ -221,8 +225,8 @@ export default async function TimesheetsPage({
                       )}
                     </div>
                     <p className="text-xs text-ink-2 mt-0.5">
-                      {formatDateLabel(e.clockIn, dateLocale)} · {formatClockTime(e.clockIn, locale)}
-                      {e.clockOut ? ` - ${formatClockTime(e.clockOut, locale)}` : ` - ${T('tsNow')}`}
+                      {formatDateLabel(e.clockIn, dateLocale, businessTz)} · {formatClockTime(e.clockIn, locale, businessTz)}
+                      {e.clockOut ? ` - ${formatClockTime(e.clockOut, locale, businessTz)}` : ` - ${T('tsNow')}`}
                       {e.job ? (
                         <>
                           {' · '}

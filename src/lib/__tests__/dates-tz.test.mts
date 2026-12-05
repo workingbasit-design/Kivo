@@ -130,7 +130,32 @@ test('tzOffsetMs: Toronto is UTC-4 in October, UTC-5 in January', () => {
   assert.equal(tzOffsetMs('America/Toronto', Date.UTC(2026, 0, 16)), -5 * 3600_000);
 });
 
-// --- formatDateTimeInZone (2026-11-26 deep test) -----------------------------
+// --- formatDateLabel timeZone (2026-12-05 deep test, tester position) --------
+// Timesheet entries rendered clock-in/out in the SERVER zone (UTC on
+// Vercel): a 10:05 a.m. Toronto clock-in showed as "03:05 p.m.", and an
+// evening entry could show the wrong day. formatDateLabel gained an
+// optional timeZone param; the timesheets page now passes businessTz.
+import { formatDateLabel } from '../utils.ts';
+
+test('formatDateLabel: instant renders in the passed timezone, not the host zone', () => {
+  // 2026-12-06 03:30 UTC = Dec 5, 10:30 p.m. EST Toronto.
+  const lateNight = new Date('2026-12-06T03:30:00Z');
+  assert.equal(formatDateLabel(lateNight, 'en-CA', 'America/Toronto'), 'Sat, Dec 5, 2026');
+  assert.equal(formatDateLabel(lateNight, 'en-CA', 'UTC'), 'Sun, Dec 6, 2026');
+  // 2026-12-05 15:05 UTC = 10:05 a.m. EST Toronto (the deep-test clock-in).
+  const morning = new Date('2026-12-05T15:05:00Z');
+  assert.equal(formatDateLabel(morning, 'en-CA', 'America/Toronto'), 'Sat, Dec 5, 2026');
+  assert.equal(formatDateLabel(morning, 'en-CA', 'America/Vancouver'), 'Sat, Dec 5, 2026');
+});
+
+test('formatDateLabel: date-only strings ignore timeZone (still a local calendar day)', () => {
+  // '2026-12-05' is a calendar day, not an instant: it must stay Dec 5
+  // even when a timezone is passed (on a UTC host, applying the zone to
+  // local-midnight would shift it to Dec 4 in Toronto).
+  assert.equal(formatDateLabel('2026-12-05', 'en-CA', 'America/Toronto'), 'Sat, Dec 5, 2026');
+  assert.equal(formatDateLabel('2026-12-05T00:00:00', 'en-CA', 'America/Toronto'), 'Sat, Dec 5, 2026');
+  assert.equal(formatDateLabel(null, 'en-CA', 'America/Toronto'), '-');
+});
 // React #418 hydration error on the customer detail page: CustomerConsentCard
 // rendered the consent timestamp with a bare toLocaleString(), so the server
 // (UTC on Vercel) and the browser (business zone) produced different text on

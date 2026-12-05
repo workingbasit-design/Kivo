@@ -105,18 +105,26 @@ export function localeMoneyTag(locale: string): 'en' | 'fr' {
   return locale === 'fr' ? 'fr' : 'en';
 }
 
-/** Format a Date/string as "Mon, Jan 5, 2026" */
+/** Format a Date/string as "Mon, Jan 5, 2026".
+ * 2026-12-05: optional `timeZone` — without it, toLocaleDateString uses
+ * the server-local zone (UTC on Vercel), which renders the wrong day for
+ * instants near midnight in the business zone (timesheet entries showed
+ * the UTC day/time). Pass the business timezone for instant (Date) inputs;
+ * date-only strings are still parsed as local dates and ignore it. */
 export function formatDateLabel(
   dateInput: Date | string | null | undefined,
-  locale: string = 'en-CA'
+  locale: string = 'en-CA',
+  timeZone?: string | null
 ): string {
   if (!dateInput) return "-";
   let d: Date;
+  let dateOnly = false;
   if (typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}/.test(dateInput)) {
     // Date-only strings: parse as LOCAL date, not UTC midnight (avoids
     // showing the previous day in timezones behind UTC).
     const [y, m, day] = dateInput.slice(0, 10).split("-").map(Number);
     d = new Date(y, m - 1, day);
+    dateOnly = true;
   } else {
     d = new Date(dateInput);
   }
@@ -126,6 +134,7 @@ export function formatDateLabel(
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...(timeZone && !dateOnly ? { timeZone } : {}),
   });
 }
 
