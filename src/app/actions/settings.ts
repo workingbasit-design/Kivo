@@ -226,21 +226,8 @@ export async function updateBusinessSettings(
       select: { id: true },
     });
     if (!existing) {
-      const { slugify } = await import('@/lib/slug');
-      const base = slugify(name);
-      let slug = base;
-      for (let i = 2; i <= 20; i++) {
-        // Global slug uniqueness: slugs live in the public /book/[slug] URL
-        // namespace, so the clash check must span all businesses.
-        const clash = await unsafeUnscoped('settings:bookingSlugClashCheck', (db) =>
-          db.bookingPage.findUnique({
-            where: { slug },
-            select: { id: true },
-          })
-        );
-        if (!clash) break;
-        slug = `${base}-${i}`;
-      }
+      const { findAvailableSlug } = await import('@/lib/booking-page');
+      const slug = await findAvailableSlug(name);
       await prisma.bookingPage.create({
         data: { businessId, slug, enabled: true },
       });

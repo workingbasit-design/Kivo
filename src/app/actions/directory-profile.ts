@@ -152,18 +152,8 @@ export async function updateDirectoryProfile(
       where: { id: businessId },
       select: { name: true },
     });
-    const { slugify } = await import('@/lib/slug');
-    let slug = slugify(biz?.name ?? 'business');
-    for (let i = 2; i <= 20; i++) {
-      // Global slug uniqueness: slugs live in the public /book/[slug] URL
-      // namespace, so the clash check must span all businesses - scoping it
-      // to the caller's business would let two businesses claim one slug.
-      const clash = await unsafeUnscoped('directory-profile:slugClashCheck', (db) =>
-        db.bookingPage.findUnique({ where: { slug }, select: { id: true } })
-      );
-      if (!clash) break;
-      slug = `${slugify(biz?.name ?? 'business')}-${i}`;
-    }
+    const { findAvailableSlug } = await import('@/lib/booking-page');
+    const slug = await findAvailableSlug(biz?.name ?? 'business');
     page = await prisma.bookingPage.create({
       data: { businessId, slug, enabled: d.enabled },
       select: { id: true },
