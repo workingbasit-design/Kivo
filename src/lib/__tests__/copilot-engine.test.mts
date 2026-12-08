@@ -422,6 +422,30 @@ test('engine: draft_quote binds "QATEST Cust D" whole (trailing initial kept)', 
   assert.doesNotMatch(res.reply, /isn.t in your customers/);
 });
 
+// 2026-12-08 fix: the "A" case regressed — "QATEST Cust A" parsed as
+// "Qatest Cust" because leadingName stripped the trailing "a" (article
+// stopword). The draft must bind the exact stored spelling, with no
+// "Did you mean ...?" prompt.
+test('engine: draft_quote binds "QATEST Cust A" whole (stopword-colliding trailing initial kept)', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-a', name: 'QATEST Cust A' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Create a quote for QATEST Cust A for furnace tune-up $150',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write');
+  assert.equal(res.intent, 'draft_quote');
+  assert.ok(res.preview, 'expected a quote preview');
+  assert.equal(res.preview.customerName, 'QATEST Cust A');
+  assert.equal(res.preview.price, 150);
+  assert.match(res.reply, /QATEST Cust A is already in your customers/);
+  assert.doesNotMatch(res.reply, /Did you mean/);
+  assert.doesNotMatch(res.reply, /isn.t in your customers/);
+});
+
 test('engine: draft_quote binds "QATEST Quote Cust" whole (document noun in name)', async () => {
   resetWriteCalls();
   clearFixtures();

@@ -473,7 +473,6 @@ const BOOKING_VERBS = new Set([
  */
 function extractCustomTitle(raw: string): string | null {
   const trimmed = raw.trim();
-  const lower = trimmed.toLowerCase();
   
   // Must start with a booking verb - otherwise it's not a job title request
   // (e.g. "A new customer named..." should return null, not a title)
@@ -578,13 +577,29 @@ function leadingName(rawToks: string[]): string | null {
   const toks = rawToks
     .map((t) => t.trim())
     .filter((t, i, arr) => (t.length >= 2 || i === arr.length - 1) && !/^\d/.test(t));
-  while (toks.length > 1 && NAME_STOPWORDS.has(toks[toks.length - 1].toLowerCase())) {
+  // A trailing single letter is a name initial ("QATEST Cust A", "John A",
+  // 2026-12-08 deep test) — it is never a filler word, even when it
+  // collides with a stopword ("a" is an article, 2026-12-08 fix). Only
+  // multi-letter trailing stopwords are stripped.
+  while (
+    toks.length > 1 &&
+    toks[toks.length - 1].length > 1 &&
+    NAME_STOPWORDS.has(toks[toks.length - 1].toLowerCase())
+  ) {
     toks.pop();
   }
   const name: string[] = [];
   let i = 0;
   for (; i < toks.length; i++) {
     const lower = toks[i].toLowerCase();
+    // A trailing single letter is a name initial even when it collides
+    // with a stopword ("QATEST Cust A" — "a" is an article, 2026-12-08
+    // fix). The token filter above only lets single letters survive in
+    // trailing position, so this can only fire on the last token.
+    if (toks[i].length === 1 && i === toks.length - 1) {
+      name.push(toks[i]);
+      continue;
+    }
     if (NAME_STOPWORDS.has(lower)) {
       // A document noun between two real name tokens is part of the name
       // ("QATEST Quote Cust", 2026-12-08 deep test); a leading document

@@ -171,6 +171,30 @@ test('extractCustomerName: trailing single-letter initial is kept ("QATEST Cust 
   );
 });
 
+// --- 2026-12-08 fix: a trailing initial that collides with a stopword ---
+// ("A" is the article "a") must survive as a name initial, not be
+// stripped by leadingName's trailing-stopword loop. Production failure:
+// "QATEST Cust A" parsed as "Qatest Cust" and asked "Did you mean ...?"
+// instead of binding the exact stored spelling.
+test('extractCustomerName: trailing initial colliding with a stopword is kept ("QATEST Cust A")', () => {
+  assert.equal(
+    extractCustomerName('Create a quote for QATEST Cust A for furnace tune-up $150'),
+    'Qatest Cust A'
+  );
+});
+
+test('extractCustomerName: "named" with a stopword-colliding trailing initial is kept', () => {
+  assert.equal(extractCustomerName('Add a new customer named John A'), 'John A');
+});
+
+test('extractCustomerName: name before "for" keeps a stopword-colliding trailing initial', () => {
+  assert.equal(extractCustomerName('book John A for tomorrow'), 'John A');
+});
+
+test('extractCustomerName: "Create a quote for a furnace tune-up" still yields no customer', () => {
+  assert.equal(extractCustomerName('Create a quote for a furnace tune-up'), null);
+});
+
 test('extractCustomerName: "named" with a trailing initial is kept', () => {
   assert.equal(extractCustomerName('Add a new customer named John D'), 'John D');
 });
