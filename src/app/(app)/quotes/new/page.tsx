@@ -58,7 +58,9 @@ export default async function NewQuotePage({
         title={t(locale, 'quotes.new.title')}
         summary={
           business?.gstHstRegistered
-            ? t(locale, 'quotes.new.subtitle').replace('{taxLabel}', taxConfig.label)
+            ? t(locale, 'quotes.new.subtitle')
+                .replace('{taxLabel}', taxConfig.label)
+                .replace('{province}', taxConfig.taxRegion ?? '')
             : t(locale, 'quotes.new.subtitleNoTax')
         }
       />

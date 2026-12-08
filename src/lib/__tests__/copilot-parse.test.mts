@@ -19,6 +19,7 @@ import {
   extractServiceTitle,
   extractTime,
   resolveFollowUpName,
+  resolveSuggestionRepair,
 } from '../copilot/parse.ts';
 
 // --- Intent: service + date + price is a booking, not a schedule query ---
@@ -159,6 +160,115 @@ test('extractCustomerName: service words are never names', () => {
 
 test('extractCustomerName: "pour Sarah Tremblay" works', () => {
   assert.equal(extractCustomerName('plomberie pour Sarah Tremblay demain'), 'Sarah Tremblay');
+});
+
+// --- 2026-12-08 deep test (Bug 3): all-caps / trailing-initial /
+// business-style customer names must parse whole ---
+test('extractCustomerName: trailing single-letter initial is kept ("QATEST Cust D")', () => {
+  assert.equal(
+    extractCustomerName('Create a quote for QATEST Cust D for furnace tune-up $150'),
+    'Qatest Cust D'
+  );
+});
+
+test('extractCustomerName: "named" with a trailing initial is kept', () => {
+  assert.equal(extractCustomerName('Add a new customer named John D'), 'John D');
+});
+
+test('extractCustomerName: name before "for" keeps its trailing initial', () => {
+  assert.equal(extractCustomerName('book John D for tomorrow'), 'John D');
+});
+
+test('extractCustomerName: document noun inside a business name is kept ("QATEST Quote Cust")', () => {
+  assert.equal(
+    extractCustomerName('Create a quote for QATEST Quote Cust for furnace tune-up $150'),
+    'Qatest Quote Cust'
+  );
+});
+
+test('extractCustomerName: "Create a quote for $200" still yields no customer', () => {
+  assert.equal(extractCustomerName('Create a quote for $200'), null);
+});
+
+test('extractCustomerName: a leading document noun still rejects', () => {
+  assert.equal(extractCustomerName('Create a quote for Quote Cust tomorrow'), null);
+});
+
+test('extractCustomerName: "for Sarah tomorrow at 3pm" still yields just Sarah', () => {
+  assert.equal(extractCustomerName('AC repair for Sarah tomorrow at 3pm, $800'), 'Sarah');
+});
+
+// --- "Did you mean ...?" repair: "Yes" / "Yes, <name>" ---
+function suggestionHistory() {
+  return [
+    { role: 'user', content: 'Create a quote for QATEST Cust D for furnace tune-up $150' },
+    {
+      role: 'assistant',
+      content:
+        "Here's the quote draft - please confirm?\n\nService: HVAC Service\nCustomer: Qatest Cust\nPrice: $150.00\n\nNote: \"Qatest Cust\" isn’t in your customers - you’ll need to add them before the quote can be created.\nDid you mean \"QATEST Cust D\"?\n\nThe quote is only created when you confirm.",
+    },
+  ];
+}
+
+test('resolveSuggestionRepair: bare "Yes" confirms the suggested name', () => {
+  const r = resolveSuggestionRepair('Yes', suggestionHistory());
+  assert.ok(r, 'expected a repair');
+  assert.equal(r.name, 'QATEST Cust D');
+  assert.equal(r.originalMessage, 'Create a quote for QATEST Cust D for furnace tune-up $150');
+});
+
+test('resolveSuggestionRepair: "Yes, QATEST Cust D" confirms the named customer', () => {
+  const r = resolveSuggestionRepair('Yes, QATEST Cust D', suggestionHistory());
+  assert.ok(r, 'expected a repair');
+  assert.equal(r.name, 'QATEST Cust D');
+});
+
+test('resolveSuggestionRepair: "Yes please" confirms the suggestion, not "please"', () => {
+  const r = resolveSuggestionRepair('Yes please', suggestionHistory());
+  assert.ok(r, 'expected a repair');
+  assert.equal(r.name, 'QATEST Cust D');
+});
+
+test('resolveSuggestionRepair: "Oui" confirms the French suggestion', () => {
+  const history = [
+    { role: 'user', content: 'Créer un devis pour QATEST Cust D pour une mise au point de fournaise 150 $' },
+    {
+      role: 'assistant',
+      content:
+        'Voici le brouillon de devis - confirmez-vous?\n\nService : HVAC Service\nClient : Qatest Cust\nPrix : 150,00 $\n\nVouliez-vous dire « QATEST Cust D »?',
+    },
+  ];
+  const r = resolveSuggestionRepair('Oui', history);
+  assert.ok(r, 'expected a repair');
+  assert.equal(r.name, 'QATEST Cust D');
+});
+
+test('resolveSuggestionRepair: "Yes" with no suggestion in history is not a repair', () => {
+  assert.equal(resolveSuggestionRepair('Yes', []), null);
+  assert.equal(
+    resolveSuggestionRepair('Yes', [{ role: 'assistant', content: 'Hi! How can I help?' }]),
+    null
+  );
+});
+
+test('resolveSuggestionRepair: "No" is not a repair', () => {
+  assert.equal(resolveSuggestionRepair('No', suggestionHistory()), null);
+});
+
+test('resolveSuggestionRepair: an unrelated correction is not a repair', () => {
+  assert.equal(
+    resolveSuggestionRepair('Correct the price to $200', suggestionHistory()),
+    null
+  );
+});
+
+test('resolveSuggestionRepair: a stale suggestion (newer assistant turn after it) is not repaired', () => {
+  const history = [
+    ...suggestionHistory(),
+    { role: 'user', content: "What's outstanding?" },
+    { role: 'assistant', content: 'You have no unpaid invoices.' },
+  ];
+  assert.equal(resolveSuggestionRepair('Yes', history), null);
 });
 
 // --- Other intents ---

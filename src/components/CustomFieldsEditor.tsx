@@ -60,6 +60,15 @@ export default function CustomFieldsEditor({
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(initial.values.map((v) => [v.fieldId, v.value]))
   );
+  // Last value known to be saved for each field. The customer/property
+  // editors have no outer form, so a value only persists when it is
+  // saved — the 2026-12-08 deep test showed typing a value and leaving
+  // the field (blur / Enter) silently dropped it: the only save was an
+  // icon-only checkmark nobody finds. Blur/Enter now autosave when the
+  // value changed (formId editors keep the outer form's Save).
+  const [lastSaved, setLastSaved] = useState<Record<string, string>>(() =>
+    Object.fromEntries(initial.values.map((v) => [v.fieldId, v.value]))
+  );
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -82,6 +91,7 @@ export default function CustomFieldsEditor({
       if (res.ok && res.defs && res.values) {
         setDefs(res.defs);
         setValues(Object.fromEntries(res.values.map((v) => [v.fieldId, v.value])));
+        setLastSaved(Object.fromEntries(res.values.map((v) => [v.fieldId, v.value])));
       } else if (!res.ok) {
         setError(t(locale, `customfields.errors.${res.error}`));
       }
@@ -98,6 +108,7 @@ export default function CustomFieldsEditor({
       if (res.ok && res.defs && res.values) {
         setDefs(res.defs);
         setValues(Object.fromEntries(res.values.map((v) => [v.fieldId, v.value])));
+        setLastSaved(Object.fromEntries(res.values.map((v) => [v.fieldId, v.value])));
       } else if (!res.ok) {
         setError(errMsg(res.error));
       }
@@ -112,8 +123,18 @@ export default function CustomFieldsEditor({
       toast.error(errMsg(res.error));
       return;
     }
+    setLastSaved((prev) => ({ ...prev, [fieldId]: values[fieldId] ?? '' }));
     setSavedId(fieldId);
     setTimeout(() => setSavedId((cur) => (cur === fieldId ? null : cur)), 2000);
+  }
+
+  /** Autosave for the no-form editors (customer/property): blur or Enter
+   *  persists a changed value. A no-op when nothing changed, so tabbing
+   *  through untouched fields never writes. */
+  function saveIfChanged(fieldId: string) {
+    if (formId) return;
+    if ((values[fieldId] ?? '') === (lastSaved[fieldId] ?? '')) return;
+    startTransition(() => saveValue(fieldId));
   }
 
   async function addDef() {
@@ -248,6 +269,21 @@ export default function CustomFieldsEditor({
                       onChange={(e) =>
                         setValues((prev) => ({ ...prev, [def.id]: e.target.value }))
                       }
+                      // No outer form: blur / Enter autosaves a changed
+                      // value (see saveIfChanged). The job editor wires
+                      // the input to its form instead and saves with it.
+                      {...(!formId
+                        ? {
+                            onBlur: () => saveIfChanged(def.id),
+                            onKeyDown: (e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                saveIfChanged(def.id);
+                                (e.target as HTMLInputElement).blur();
+                              }
+                            },
+                          }
+                        : {})}
                       maxLength={500}
                       placeholder={L('customfields.valuePlaceholder')}
                       // R16: when the editor is wired to an outer form, the

@@ -40,6 +40,7 @@ import {
   hasAny,
   norm,
   resolveFollowUpName,
+  resolveSuggestionRepair,
   type CopilotHistoryItem,
   type CopilotIntent,
   type CopilotResult,
@@ -68,6 +69,7 @@ export {
   extractServiceTitle,
   extractTime,
   resolveFollowUpName,
+  resolveSuggestionRepair,
   type CopilotHistoryItem,
   type CopilotIntent,
   type CopilotResult,
@@ -81,6 +83,14 @@ export type CopilotLang = 'en' | 'fr';
 export interface RunCopilotOptions {
   /** UI locale of the business ('en' | 'fr'); defaults to 'en'. */
   locale?: string;
+  /**
+   * Customer name confirmed via a "Did you mean ...?" repair ("Yes" /
+   * "Yes, <name>"): overrides whatever the (re-run) prompt parses, so
+   * the draft binds the confirmed customer. Internal only.
+   */
+  customerNameOverride?: string;
+  /** Internal: skip the suggestion-repair check on the re-run. */
+  skipSuggestionRepair?: boolean;
 }
 
 /**
@@ -338,6 +348,23 @@ export async function runCopilot(
   const example =
     t(lang, 'copilot.examples.booking');
 
+  // "Did you mean ...?" repair (2026-12-08 deep test, Bug 3): a "Yes" /
+  // "Yes, <name>" answering the most recent suggestion re-runs the
+  // original prompt with the confirmed customer name, so the draft comes
+  // back bound correctly and the user confirms on the preview card as
+  // usual. The re-run skips this check (its message is the original
+  // prompt, not an affirmation), so it cannot loop.
+  if (!opts.skipSuggestionRepair) {
+    const repair = resolveSuggestionRepair(message, history);
+    if (repair) {
+      return runCopilot(businessId, _userId, repair.originalMessage, history, {
+        ...opts,
+        customerNameOverride: repair.name,
+        skipSuggestionRepair: true,
+      });
+    }
+  }
+
   const currency = 'CAD';
   // Pronoun follow-ups ("usko kal kar do") resolve against recent turns.
   const followUpName = resolveFollowUpName(message, history);
@@ -406,7 +433,8 @@ export async function runCopilot(
         // they must pick a valid date. The warning below explains why.
         date: invalidDate ? '' : (explicitDate ?? todayStr),
         time: extractTime(message),
-        customerName: extractCustomerName(message) ?? followUpName ?? '',
+        customerName:
+          opts.customerNameOverride ?? extractCustomerName(message) ?? followUpName ?? '',
         phone: extractPhone(message),
         address: extractAddress(message),
         price: extractMoney(message),
@@ -512,7 +540,8 @@ export async function runCopilot(
 
     case 'draft_quote': {
       const serviceTitle = extractServiceTitle(message);
-      const customerName = extractCustomerName(message) ?? followUpName ?? '';
+      const customerName =
+        opts.customerNameOverride ?? extractCustomerName(message) ?? followUpName ?? '';
       const saidPrice = extractMoney(message);
 
       if (!serviceTitle && !customerName && saidPrice === null) {
@@ -561,9 +590,16 @@ export async function runCopilot(
       // Customer matching - same discipline as job booking: never silent.
       let customerExists = false;
       let similarCustomer: string | null = null;
+      let matchedName: string | null = null;
       if (customerName) {
         const candidates = await findCustomerNameCandidates(prisma, businessId, customerName);
-        customerExists = exactNameMatch(candidates, customerName) !== null;
+        const exact = exactNameMatch(candidates, customerName);
+        customerExists = exact !== null;
+        // Show the stored spelling when the customer already exists: the
+        // parsed name is title-cased ("Qatest Cust D") while the record is
+        // "QATEST Cust D" — the draft, the note and the confirm must agree
+        // (2026-12-08 deep test, Bug 3).
+        if (exact) matchedName = exact.name;
         if (!customerExists && candidates.length > 0) {
           similarCustomer = bestSimilarCandidate(candidates, customerName)?.name ?? null;
         }
@@ -571,7 +607,7 @@ export async function runCopilot(
 
       const draft: QuoteDraft = {
         title: serviceTitle ?? 'General Service',
-        customerName,
+        customerName: matchedName ?? customerName,
         price,
         priceSource,
         notes: null,
@@ -638,7 +674,7 @@ export async function runCopilot(
 
     case 'create_customer': {
       // Brand-new customer - always previewed, never created silently.
-      const name = extractCustomerName(message) ?? '';
+      const name = opts.customerNameOverride ?? extractCustomerName(message) ?? '';
       const phone = extractPhone(message);
       const address = extractAddress(message);
 

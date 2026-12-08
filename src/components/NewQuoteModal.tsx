@@ -52,7 +52,9 @@ export default function NewQuoteModal({
   }, [onClose]);
 
   const subtitle = gstHstRegistered
-    ? t(locale, 'quotes.new.subtitle').replace('{taxLabel}', taxConfig.label)
+    ? t(locale, 'quotes.new.subtitle')
+        .replace('{taxLabel}', taxConfig.label)
+        .replace('{province}', taxConfig.taxRegion ?? '')
     : t(locale, 'quotes.new.subtitleNoTax');
 
   return (

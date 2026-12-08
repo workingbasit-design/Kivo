@@ -19,11 +19,21 @@ export const db = {
     endAt: null,
   },
   customer: { id: 'cust-1', businessId: 'biz-1' },
-  defs: [{ id: 'field-1', name: 'code', businessId: 'biz-1', target: 'JOB' }],
+  defs: [
+    { id: 'field-1', name: 'code', businessId: 'biz-1', target: 'JOB' },
+    // 2026-12-08 deep test (Bug 1): the CUSTOMER-target value save the
+    // customer detail editor calls — setFieldValue / listFieldDefs.
+    { id: 'field-c1', name: 'gate code', businessId: 'biz-1', target: 'CUSTOMER' },
+  ],
   fieldValues: [],
+  // CustomerFieldValue rows ({ fieldId, customerId, value }); written by
+  // setFieldValue, read back by listFieldDefs.
+  customerFieldValues: [],
   jobUpdates: [],
   upserts: [],
   deletes: [],
+  customerUpserts: [],
+  customerDeletes: [],
   reset() {
     this.fixture = {
       id: 'job-1',
@@ -35,9 +45,12 @@ export const db = {
       endAt: null,
     };
     this.fieldValues = [];
+    this.customerFieldValues = [];
     this.jobUpdates = [];
     this.upserts = [];
     this.deletes = [];
+    this.customerUpserts = [];
+    this.customerDeletes = [];
   },
 };
 
@@ -72,9 +85,13 @@ const businessModel = {
 
 const customFieldDefModel = {
   async findFirst({ where }) {
+    // setFieldValue / setJobFieldValue pass no target (the def id is
+    // already unique per business); list*FieldDefs filter by target.
     const def = db.defs.find(
       (d) =>
-        d.id === where.id && d.businessId === where.businessId && d.target === where.target
+        d.id === where.id &&
+        d.businessId === where.businessId &&
+        (where.target === undefined || d.target === where.target)
     );
     return def ? { id: def.id } : null;
   },
@@ -111,6 +128,33 @@ const jobFieldValueModel = {
   },
 };
 
+/** CustomerFieldValue mirror of jobFieldValue (Bug 1, 2026-12-08). */
+const customerFieldValueModel = {
+  async upsert({ where, create, update }) {
+    const { fieldId, customerId } = where.fieldId_customerId;
+    db.customerUpserts.push({ fieldId, customerId, value: create.value });
+    const existing = db.customerFieldValues.find(
+      (v) => v.fieldId === fieldId && v.customerId === customerId
+    );
+    if (existing) existing.value = update.value;
+    else db.customerFieldValues.push({ fieldId, customerId, value: create.value });
+    return { fieldId, customerId, value: create.value };
+  },
+  async deleteMany({ where }) {
+    const before = db.customerFieldValues.length;
+    db.customerFieldValues = db.customerFieldValues.filter(
+      (v) => !(v.fieldId === where.fieldId && v.customerId === where.customerId)
+    );
+    db.customerDeletes.push({ fieldId: where.fieldId, customerId: where.customerId });
+    return { count: before - db.customerFieldValues.length };
+  },
+  async findMany({ where }) {
+    return db.customerFieldValues
+      .filter((v) => v.customerId === where.customerId)
+      .map((v) => ({ fieldId: v.fieldId, value: v.value }));
+  },
+};
+
 // In-memory RateLimit table for the durable limiter (P1.0 S4 P3):
 // mirrors the auth-stub delegate; updateMany only touches unexpired rows.
 const rateLimitRows = new Map();
@@ -140,6 +184,7 @@ export const prisma = {
   business: businessModel,
   customFieldDef: customFieldDefModel,
   jobFieldValue: jobFieldValueModel,
+  customerFieldValue: customerFieldValueModel,
   $transaction: async (fn) => fn(prisma),
 };
 

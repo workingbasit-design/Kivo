@@ -549,6 +549,19 @@ const DATE_TIME_WORDS = new Set<string>([
 ]);
 
 /**
+ * Document nouns that may sit INSIDE a business-style name ("QATEST Quote
+ * Cust", "Acme Invoice Services") without invalidating it. They stay
+ * stopwords everywhere else: a leading or trailing document noun still
+ * rejects ("Create a quote for $200" must never yield customer "Quote",
+ * 2026-10-21 QA), and a name that is ONLY such a noun is still rejected.
+ */
+const NAMEABLE_DOC_NOUNS = new Set<string>([
+  'quote', 'quotes', 'devis', 'soumission', 'soumissions',
+  'invoice', 'invoices', 'facture', 'factures',
+  'expense', 'expenses', 'depense', 'depenses',
+]);
+
+/**
  * Turn raw captured words into a plausible name: drop trailing fillers
  * ("for Priya on 25 oct" -> "Priya"), keep the leading run of name-like
  * words ("for Sarah tomorrow at 3pm" -> "Sarah"), but reject the capture
@@ -559,17 +572,35 @@ function leadingName(rawToks: string[]): string | null {
   // Tokens starting with a digit are never part of a name - they are time
   // or phone fragments ("3pm", "355707"). Dropping them here lets the name
   // captures below accept digit-CONTAINING tokens ("Inl3") without
-  // swallowing times or phone tails.
+  // swallowing times or phone tails. A single letter survives only in
+  // trailing position - it is a name initial ("QATEST Cust D", 2026-12-08
+  // deep test); a single letter mid-name is dropped with the rest.
   const toks = rawToks
     .map((t) => t.trim())
-    .filter((t) => t.length >= 2 && !/^\d/.test(t));
+    .filter((t, i, arr) => (t.length >= 2 || i === arr.length - 1) && !/^\d/.test(t));
   while (toks.length > 1 && NAME_STOPWORDS.has(toks[toks.length - 1].toLowerCase())) {
     toks.pop();
   }
   const name: string[] = [];
   let i = 0;
   for (; i < toks.length; i++) {
-    if (NAME_STOPWORDS.has(toks[i].toLowerCase())) break;
+    const lower = toks[i].toLowerCase();
+    if (NAME_STOPWORDS.has(lower)) {
+      // A document noun between two real name tokens is part of the name
+      // ("QATEST Quote Cust", 2026-12-08 deep test); a leading document
+      // noun still ends the name ("for Quote Cust" -> null, the
+      // "Create a quote for $200" guard). Any other mid-phrase stopword
+      // still ends the name.
+      if (
+        name.length > 0 &&
+        NAMEABLE_DOC_NOUNS.has(lower) &&
+        toks.slice(i + 1).some((t) => !NAME_STOPWORDS.has(t.toLowerCase()))
+      ) {
+        name.push(toks[i]);
+        continue;
+      }
+      break;
+    }
     name.push(toks[i]);
   }
   if (name.length === 0) return null;
@@ -606,9 +637,12 @@ export function extractCustomerName(raw: string): string | null {
   // digit-STARTING tokens so times/phones still can't leak in.
   // Trailing fillers are dropped and only the leading name-like run
   // is kept, so "for Priya on 25 oct" -> "Priya" and "for Sarah tomorrow
-  // at 3pm" -> "Sarah".
+  // at 3pm" -> "Sarah". A trailing single-letter initial is part of the
+  // name ("for QATEST Cust D" -> "QATEST Cust D", 2026-12-08 deep test:
+  // the {2,25} floor used to drop the "D", the draft then asked
+  // "Did you mean ...?" and no reply could repair it).
   const mFor = text.match(
-    /\b(?:for|pour)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2})(?=[\s,]|$)/i
+    /\b(?:for|pour)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)(?=[\s,]|$)/i
   );
   if (mFor) {
     const name = leadingName(mFor[1].split(/\s+/));
@@ -617,9 +651,10 @@ export function extractCustomerName(raw: string): string | null {
 
   // "named Testy McTestface" / "nommé Sarah Tremblay" / "s'appelle Jon".
   // The name-cue verbs are stopwords themselves, so a trailing "named"
-  // never leaks into the result.
+  // never leaks into the result. Same trailing-initial allowance as "for"
+  // above ("named John D" -> "John D").
   const mNamed = text.match(
-    /\b(?:named|nomme|nommee|appele|appelle|s\s*appelle)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2})/i
+    /\b(?:named|nomme|nommee|appele|appelle|s\s*appelle)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)/i
   );
   if (mNamed) {
     const name = leadingName(mNamed[1].split(/\s+/));
@@ -677,7 +712,7 @@ export function extractCustomerName(raw: string): string | null {
   // phone chunk may sit between the name and "for". Tried after the
   // explicit patterns above: a "for <name>" always wins.
   const mForBefore = text.match(
-    /\b(?:schedule|scheduling|book|booking|booked|create|add|plan|arrange|reserver|reserve|reservation|planifier|planifie|ajouter|ajoute|creer|cree)\s+(?:(?:a|an|the|un|une|le|la|les|des|du)\s+)?([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,1})(?:\s+\+?[\d][\d\s\-.()]{5,17})?\s+(?:for|pour)\b/i
+    /\b(?:schedule|scheduling|book|booking|booked|create|add|plan|arrange|reserver|reserve|reservation|planifier|planifie|ajouter|ajoute|creer|cree)\s+(?:(?:a|an|the|un|une|le|la|les|des|du)\s+)?([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,1}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)(?:\s+\+?[\d][\d\s\-.()]{5,17})?\s+(?:for|pour)\b/i
   );
   if (mForBefore) {
     const name = leadingName(mForBefore[1].split(/\s+/));
@@ -734,6 +769,113 @@ export function resolveFollowUpName(
     if (name && name.length >= 2 && !/^(job|repair|service)$/i.test(name)) {
       return name;
     }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// "Did you mean ...?" repair (2026-12-08 deep test, Bug 3).
+//
+// When a draft mis-parsed the customer name, the engine asks
+// `Did you mean "X"?` — but a bare "Yes" or "Yes, X" then fell through
+// to the generic "I didn't quite catch that", and the preview's Create
+// button still carried the WRONG name, so the quote could never be
+// created. An affirmation that answers the most recent suggestion
+// re-runs the original prompt with the confirmed name, so the draft
+// comes back bound to the right customer and the user confirms it on
+// the preview card as usual. Nothing is created by the "Yes" itself —
+// creation still needs the explicit preview confirm.
+// ---------------------------------------------------------------------------
+
+/** Words that count as "yes" to the suggested name (EN + FR). */
+const AFFIRMATIVE_WORDS = [
+  'yes', 'yeah', 'yep', 'yup', 'correct', 'right', 'exactly', 'exact',
+  'sure', 'ok', 'okay', "that's right", "thats right", "that's it", 'thats it',
+  'oui', 'ouais', "c'est ca", "c'est ça", 'exactement', 'correct',
+];
+
+/** Fillers after "Yes" that are NOT a name ("Yes please" still means yes
+ *  to the suggestion; "Yes, QATEST Cust D" names the customer). */
+const AFFIRMATIVE_ACK_PREFIXES = [
+  'please', 'thanks', 'thank you', 'merci', 'sure', 'do it', 'go ahead',
+  "that's right", 'thats right', "c'est ca", "c'est ça", 'yes', 'ok',
+];
+
+/** First words that can never start a customer name. */
+const NAME_FIRST_WORD_FILLERS = new Set([
+  'please', 'thanks', 'thank', 'merci', 'do', 'go', 'create', 'book',
+  'confirm', 'that', "c'est", 'the', 'a', 'an', 'and', 'or', 'for', 'to',
+  'it', 'is', 'this', 'yes', 'sure',
+]);
+
+export interface SuggestionRepair {
+  /** Customer name the user confirmed (their words win over the suggestion). */
+  name: string;
+  /** The original prompt that produced the draft, to re-run with the name. */
+  originalMessage: string;
+}
+
+/**
+ * If the message is an affirmation answering the most recent
+ * `Did you mean "X"?` in the conversation, return the confirmed name and
+ * the original prompt; otherwise null. The suggestion must come from the
+ * most recent assistant message (a "Yes" to an older turn is not a repair).
+ */
+export function resolveSuggestionRepair(
+  raw: string,
+  history: CopilotHistoryItem[]
+): SuggestionRepair | null {
+  const text = raw.trim();
+  if (!text) return null;
+  // Leading affirmative word, then an optional name after a comma/space.
+  const lower = norm(text);
+  const aff = AFFIRMATIVE_WORDS.find((w) => lower === w || lower.startsWith(w + ' '));
+  if (!aff) return null;
+  const remainder = text.slice(aff.length).trim().replace(/^[,:\s]+/, '').replace(/[.!?]+$/, '').trim();
+
+  // The most recent assistant message must carry the suggestion.
+  let suggestionIdx = -1;
+  let suggested: string | null = null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].role !== 'assistant') continue;
+    const m =
+      history[i].content.match(/Did you mean "([^"]+)"\?/) ??
+      history[i].content.match(/Vouliez-vous dire «\s*([^»]+?)\s*»\?/);
+    if (m) {
+      suggestionIdx = i;
+      suggested = m[1].trim();
+    }
+    break; // only the latest assistant message counts
+  }
+  if (!suggested || suggestionIdx < 0) return null;
+
+  // The original prompt is the user message right before that draft.
+  let originalMessage: string | null = null;
+  for (let i = suggestionIdx - 1; i >= 0; i--) {
+    if (history[i].role === 'user') {
+      originalMessage = history[i].content;
+      break;
+    }
+  }
+  if (!originalMessage) return null;
+
+  // A name-like remainder wins ("Yes, QATEST Cust D"); a bare
+  // acknowledgement ("Yes please", "Yes that's right") confirms the
+  // suggestion as-is; anything else ("Correct the price to $200") is not
+  // an answer to the suggestion at all — leave it to normal intent
+  // handling instead of mis-repairing.
+  const remLower = remainder.toLowerCase();
+  if (remainder.length === 0) return { name: suggested, originalMessage };
+  if (AFFIRMATIVE_ACK_PREFIXES.some((p) => remLower === p || remLower.startsWith(p + ' '))) {
+    return { name: suggested, originalMessage };
+  }
+  const firstWord = remLower.split(/\s+/)[0] ?? '';
+  if (
+    remainder.length >= 2 &&
+    /^[A-Za-z][A-Za-z0-9 .'\-]{1,79}$/.test(remainder) &&
+    !NAME_FIRST_WORD_FILLERS.has(firstWord)
+  ) {
+    return { name: remainder, originalMessage };
   }
   return null;
 }

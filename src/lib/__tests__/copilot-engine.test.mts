@@ -389,3 +389,95 @@ test('engine: draft_quote suggestion query matches the raw "furnace" keyword', a
   assert.equal(res.preview?.priceSource, 'history');
   assert.match(res.reply, /Suggested from similar past quotes/);
 });
+
+// --- 2026-12-08 deep test (Bug 3): all-caps / trailing-initial /
+// business-style customer names in quote drafts, and the "Did you mean?"
+// repair. The live failure: "Create a quote for QATEST Cust D for furnace
+// tune-up $150" parsed the customer as "Qatest Cust", asked
+// "Did you mean 'QATEST Cust D'?", and neither "Yes" nor
+// "Yes, QATEST Cust D" was understood — so the quote could never be
+// created. The customer fixture below is what the stub returns for the
+// case-insensitive candidate lookup.
+function quoteCustDFixture() {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-d', name: 'QATEST Cust D' }]);
+}
+
+test('engine: draft_quote binds "QATEST Cust D" whole (trailing initial kept)', async () => {
+  quoteCustDFixture();
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Create a quote for QATEST Cust D for furnace tune-up $150',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write');
+  assert.equal(res.intent, 'draft_quote');
+  assert.ok(res.preview, 'expected a quote preview');
+  assert.equal(res.preview.customerName, 'QATEST Cust D');
+  assert.equal(res.preview.price, 150);
+  assert.match(res.reply, /QATEST Cust D is already in your customers/);
+  assert.doesNotMatch(res.reply, /Did you mean/);
+  assert.doesNotMatch(res.reply, /isn.t in your customers/);
+});
+
+test('engine: draft_quote binds "QATEST Quote Cust" whole (document noun in name)', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-q', name: 'QATEST Quote Cust' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Create a quote for QATEST Quote Cust for furnace tune-up $150',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write');
+  assert.equal(res.intent, 'draft_quote');
+  assert.equal(res.preview?.customerName, 'QATEST Quote Cust');
+  assert.match(res.reply, /QATEST Quote Cust is already in your customers/);
+  assert.doesNotMatch(res.reply, /no name found/);
+});
+
+test('engine: bare "Yes" after "Did you mean" re-presents the draft bound to the suggested customer', async () => {
+  quoteCustDFixture();
+  const history = [
+    { role: 'user', content: 'Create a quote for QATEST Cust D for furnace tune-up $150' },
+    {
+      role: 'assistant',
+      content:
+        "Here's the quote draft - please confirm?\n\nService: HVAC Service\nCustomer: Qatest Cust\nPrice: $150.00\n\nNote: \"Qatest Cust\" isn’t in your customers - you’ll need to add them before the quote can be created.\nDid you mean \"QATEST Cust D\"?\n\nThe quote is only created when you confirm.",
+    },
+  ];
+  const res = await runCopilot('biz-test', 'user-test', 'Yes', history);
+  assert.equal(writeCalls.length, 0, 'a "Yes" must never write by itself');
+  assert.equal(res.intent, 'draft_quote');
+  assert.ok(res.preview, 'expected the corrected quote preview');
+  assert.equal(res.preview.customerName, 'QATEST Cust D');
+  assert.equal(res.preview.price, 150);
+  assert.match(res.reply, /QATEST Cust D is already in your customers/);
+  assert.doesNotMatch(res.reply, /didn.t quite catch that/i);
+});
+
+test('engine: "Yes, QATEST Cust D" after "Did you mean" binds that customer', async () => {
+  quoteCustDFixture();
+  const history = [
+    { role: 'user', content: 'Create a quote for QATEST Cust D for furnace tune-up $150' },
+    {
+      role: 'assistant',
+      content:
+        "Here's the quote draft - please confirm?\n\nService: HVAC Service\nCustomer: Qatest Cust\nPrice: $150.00\n\nNote: \"Qatest Cust\" isn’t in your customers - you’ll need to add them before the quote can be created.\nDid you mean \"QATEST Cust D\"?\n\nThe quote is only created when you confirm.",
+    },
+  ];
+  const res = await runCopilot('biz-test', 'user-test', 'Yes, QATEST Cust D', history);
+  assert.equal(writeCalls.length, 0, 'a "Yes" must never write by itself');
+  assert.equal(res.intent, 'draft_quote');
+  assert.equal(res.preview?.customerName, 'QATEST Cust D');
+  assert.doesNotMatch(res.reply, /didn.t quite catch that/i);
+});
+
+test('engine: bare "Yes" with no suggestion in history still clarifies (no mis-repair)', async () => {
+  const res = await convo('Yes');
+  assert.doesNotMatch(res.reply, /quote draft/i);
+  assert.match(res.reply, /didn.t quite catch that/i);
+});
