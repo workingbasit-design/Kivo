@@ -9,7 +9,7 @@ import { StatusPill } from '@/app/(app)/_components/status-ui';
 import { formatCents, centsToDollars } from '@/lib/money';
 import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
-import { getTaxConfig } from '@/lib/tax';
+import { getTaxConfig, splitStoredTax } from '@/lib/tax';
 import { quoteDisplayTax } from '@/lib/quote-totals';
 import QuotePortalActions from '@/components/QuotePortalActions';
 import { isQuoteExpired } from '@/lib/quote-expiry';
@@ -59,6 +59,8 @@ export default async function QuotePortalPage({
       number: true,
       title: true,
       totalCents: true,
+      taxType: true,
+      taxRate: true,
       status: true,
       expiresAt: true,
       depositAmountCents: true,
@@ -106,9 +108,13 @@ export default async function QuotePortalPage({
   // deep test: $150 ON quote showed a fictional "HST 13% $17.26").
   const taxConfig = getTaxConfig(quote.business.regionCode, quote.business.taxRegion);
   const totalDollars = centsToDollars(quote.totalCents);
+  // m37: display the tax the quote was built with (legacy null falls back
+  // to the business region, as before).
   const { taxable: subtotal, taxLines } = quoteDisplayTax(
     totalDollars,
-    taxConfig.taxes,
+    quote.taxType != null && quote.taxRate != null
+      ? splitStoredTax(quote.taxType, quote.taxRate)
+      : taxConfig.taxes,
     quote.business.gstHstRegistered
   );
 

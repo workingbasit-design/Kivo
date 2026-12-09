@@ -99,7 +99,7 @@ export default function QuotesClient({
   filterLabels: Record<Filter, string>;
   initialFilter: Filter;
   /** For the New Quote modal (real QuoteForm). */
-  customers: { id: string; name: string }[];
+  customers: { id: string; name: string; province: string | null }[];
   taxConfig: TaxConfig;
   templates: QuoteTemplateOption[];
   gstHstRegistered: boolean;

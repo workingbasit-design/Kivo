@@ -4,7 +4,7 @@ import { ArrowLeft } from '@/components/icons';
 import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { Card } from '@/components/kit';
-import { getTaxConfig } from '@/lib/tax';
+import { getTaxConfig, splitStoredTax } from '@/lib/tax';
 import { quoteDisplayTax } from '@/lib/quote-totals';
 import { formatMoney, centsToDollars } from '@/lib/money';
 import { formatDateShort } from '@/lib/utils';
@@ -44,9 +44,13 @@ export default async function SignPreparePage({
     quote.business.taxRegion
   );
   const totalDollars = centsToDollars(quote.totalCents);
+  // m37: display the tax the quote was built with (legacy null falls back
+  // to the business region, as before).
   const { taxable: subtotal, taxLines } = quoteDisplayTax(
     totalDollars,
-    taxConfig.taxes,
+    quote.taxType != null && quote.taxRate != null
+      ? splitStoredTax(quote.taxType, quote.taxRate)
+      : taxConfig.taxes,
     quote.business.gstHstRegistered
   );
 

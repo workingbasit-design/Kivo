@@ -33,7 +33,9 @@ export default async function NewQuotePage({
   const [customers, business, templates] = await Promise.all([
     prisma.customer.findMany({
       where: { businessId, archivedAt: null },
-      select: { id: true, name: true },
+      // 2026-12-09 quote-tax fix: the province drives the tax default
+      // when a customer is picked (mirrors the invoice form).
+      select: { id: true, name: true, province: true },
       orderBy: { name: 'asc' },
       take: LIST_MAX_SIZE,
     }),

@@ -1,0 +1,23 @@
+-- m37: store the tax selection on quotes (2026-12-09, morning QA quote-tax fix).
+--
+-- A quote never stored the tax it was built with: createQuote /
+-- updateQuoteItems recomputed the total from the submitted taxType/taxRate
+-- but persisted only totalCents, while the detail, sign and portal pages
+-- backed the BUSINESS region's rate out of the stored total. An Ontario
+-- business quoting a Quebec customer therefore showed the right total with
+-- the wrong tax lines (HST 13% backed out of a GST+QST total, and the
+-- discount line derived from the wrong taxable amount). Worse, editing a
+-- draft quote's items posted no tax fields at all, so updateQuoteItems
+-- silently recomputed from the business default and reverted a QC-taxed
+-- quote to Ontario HST.
+--
+-- These two nullable columns let the quote remember its selection:
+-- createQuote / updateQuoteItems persist it, the display pages prefer it
+-- (falling back to the business region for legacy null rows), and the
+-- items editor initialises its TaxSelect from it.
+--
+-- Safe: two nullable columns, no existing rows touched. Idempotent:
+-- ADD COLUMN IF NOT EXISTS, so a re-run after a partial apply - or two
+-- builds racing - converges.
+ALTER TABLE "Quote" ADD COLUMN IF NOT EXISTS "taxType" TEXT;
+ALTER TABLE "Quote" ADD COLUMN IF NOT EXISTS "taxRate" DOUBLE PRECISION;

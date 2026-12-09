@@ -68,6 +68,7 @@ for m in \
   20261117120000_m34_job_startedat \
   20261117130000_m35_rls_policy_gaps \
   20261117140000_m36_customer_password_reset \
+  20261209120000_m37_quote_stored_tax \
 ; do
   echo "==> Applying migration ${m}..."
   prisma db execute --file "prisma/migrations/${m}/migration.sql" --schema prisma/schema.prisma

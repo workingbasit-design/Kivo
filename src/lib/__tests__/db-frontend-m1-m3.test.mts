@@ -87,7 +87,9 @@ describe('M2 - tax only when registered to collect it', () => {
   it('quote creation returns no tax lines when not registered', () => {
     const code = readCode('src/app/actions/quotes.ts');
     assert.match(code, /registered: boolean/);
-    assert.match(code, /if \(!registered\) return \[\];/);
+    // m37: quoteTaxesFromForm now also returns the selection to persist,
+    // so the no-tax branch returns empty lines AND a null selection.
+    assert.match(code, /if \(!registered\) return \{ taxes: \[\], selection: null \};/);
     assert.match(code, /gstHstRegistered: true/, 'the flag must be selected');
   });
 

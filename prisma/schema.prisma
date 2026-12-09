@@ -692,6 +692,13 @@ model Quote {
   discountType      String? // "PERCENT" | "AMOUNT"; null = no discount
   discountValue     Float? // percent (0-100) when discountType=PERCENT — not money, never in cents (M8 keeps this column)
   discountValueCents BigInt? // cents (M8 cutover); null = not set (always null for PERCENT)
+  // m37 (2026-12-09, morning QA quote-tax fix): the tax selection the
+  // quote was built with, so the detail/portal pages display the tax that
+  // was actually charged instead of backing the business region's rate out
+  // of the total. Null = legacy quote (pre-m37), display falls back to the
+  // business region settings.
+  taxType           String?
+  taxRate           Float?
   deposits          QuoteDeposit[]
   createdBy            String? // M7: User.id of the acting membership user; 'system' for system/cron writes
   updatedBy            String? // M7: User.id of the last acting membership user

@@ -26,7 +26,7 @@ export default function NewQuoteModal({
   initialTemplateId = '',
   onClose,
 }: {
-  customers: { id: string; name: string }[];
+  customers: { id: string; name: string; province: string | null }[];
   taxConfig: TaxConfig;
   templates: {
     id: string;

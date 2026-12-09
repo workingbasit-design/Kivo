@@ -13,6 +13,10 @@ import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { dollarsToCents, centsToDollars, formatCents } from '@/lib/money';
 import { nextDocumentNumber } from '@/lib/numbering';
 import { getTaxConfig, splitStoredTax, type TaxConfig, type TaxLine } from '@/lib/tax';
+import {
+  defaultTaxSelection,
+  parseStoredTaxSelection,
+} from '@/lib/tax-select';
 import { QUOTE_TRANSITIONS } from '@/lib/quote-status';
 import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expiry';
 import { computeQuoteTotals, type DiscountType } from '@/lib/quote-totals';
@@ -31,49 +35,38 @@ import { appBaseUrl } from '@/lib/app-url';
 
 export type ActionResult = { error?: string; ok?: boolean; id?: string };
 
-/** Tax types the quote builder's single tax Select can submit. */
-const QUOTE_TAX_TYPES = [
-  'GST',
-  'HST',
-  'PST',
-  'QST',
-  'GST+QST',
-  'GST+PST',
-] as const;
-
 /**
- * Resolve the tax lines for a quote from the builder's single tax Select.
- * A valid submitted taxType + taxRate wins (rebuilt through splitStoredTax
- * so multi-tax provinces break down exactly like the form preview); anything
- * missing or invalid falls back to the business's region settings. The server
- * recomputes all money through calcTax either way - client math is never
- * trusted for the stored total.
+ * Resolve the tax lines for a quote from the builder's single tax Select,
+ * plus the selection to persist on the quote (m37: the detail/portal pages
+ * display the stored selection instead of backing the business region's
+ * rate out of the total). A valid submitted taxType + taxRate wins
+ * (rebuilt through splitStoredTax so multi-tax provinces break down
+ * exactly like the form preview); anything missing or invalid falls back
+ * to the business's region settings, and an unregistered business quotes
+ * no tax at all. The server recomputes all money through calcTax either
+ * way - client math is never trusted for the stored total.
  */
 function quoteTaxesFromForm(
   formData: FormData,
   taxConfig: TaxConfig,
   registered: boolean
-): TaxLine[] {
+): { taxes: TaxLine[]; selection: { taxType: string; taxRate: number } | null } {
   // M2: a business that is not registered to collect GST/HST quotes no tax,
   // whatever the form posts. Enforced here rather than only in the builder
   // so a stale tab or hand-crafted POST cannot add tax lines.
-  if (!registered) return [];
-  const taxTypeRaw = String(formData.get('taxType') ?? '').toUpperCase();
-  const taxRateRaw = formData.get('taxRate');
-  const taxRate =
-    taxRateRaw === null || String(taxRateRaw).trim() === ''
-      ? null
-      : Number(taxRateRaw);
-  if (
-    (QUOTE_TAX_TYPES as readonly string[]).includes(taxTypeRaw) &&
-    taxRate !== null &&
-    Number.isFinite(taxRate) &&
-    taxRate >= 0 &&
-    taxRate <= 100
-  ) {
-    return splitStoredTax(taxTypeRaw, taxRate);
+  if (!registered) return { taxes: [], selection: null };
+  const parsed = parseStoredTaxSelection(
+    formData.get('taxType'),
+    formData.get('taxRate')
+  );
+  if (parsed) {
+    return { taxes: splitStoredTax(parsed.taxType, parsed.taxRate), selection: parsed };
   }
-  return taxConfig.taxes;
+  const fallback = defaultTaxSelection(taxConfig);
+  return {
+    taxes: taxConfig.taxes,
+    selection: { taxType: fallback.taxType, taxRate: fallback.taxRate },
+  };
 }
 
 const lineItemSchema = z.object({
@@ -203,10 +196,17 @@ export async function createQuote(
     select: { regionCode: true, taxRegion: true, timezone: true, gstHstRegistered: true },
   });
   const taxConfig = getTaxConfig(business?.regionCode, business?.taxRegion);
+  // m37: persist the selection the quote was built with, so the detail /
+  // portal pages display the tax actually charged.
+  const { taxes: quoteTaxes, selection: taxSelection } = quoteTaxesFromForm(
+    formData,
+    taxConfig,
+    business?.gstHstRegistered ?? false
+  );
   const totals = computeQuoteTotals(
     items.map((i) => ({ qty: i.qty, unitPrice: i.rate })),
     discount,
-    quoteTaxesFromForm(formData, taxConfig, business?.gstHstRegistered ?? false)
+    quoteTaxes
   );
   const total = totals.total;
 
@@ -263,6 +263,8 @@ export async function createQuote(
         status: 'DRAFT',
         customerId: customer.id,
         businessId,
+        taxType: taxSelection?.taxType ?? null,
+        taxRate: taxSelection?.taxRate ?? null,
       },
     });
     await tx.quoteLineItem.createMany({
@@ -322,10 +324,18 @@ export async function updateQuoteItems(
     select: { regionCode: true, taxRegion: true, gstHstRegistered: true },
   });
   const taxConfig = getTaxConfig(business?.regionCode, business?.taxRegion);
+  // m37: the editor posts the tax selection with the items, so saving an
+  // edit no longer silently recomputes from the business default and
+  // reverts a QC-taxed quote to Ontario HST. Persist it with the new total.
+  const { taxes: quoteTaxes, selection: taxSelection } = quoteTaxesFromForm(
+    formData,
+    taxConfig,
+    business?.gstHstRegistered ?? false
+  );
   const totals = computeQuoteTotals(
     items.map((i) => ({ qty: i.qty, unitPrice: i.rate })),
     discount,
-    quoteTaxesFromForm(formData, taxConfig, business?.gstHstRegistered ?? false)
+    quoteTaxes
   );
 
   await prisma.$transaction([
@@ -349,6 +359,8 @@ export async function updateQuoteItems(
         discountValueCents:
           discount.type === 'AMOUNT' ? dollarsToCents(discount.value) : null,
         totalCents: dollarsToCents(totals.total) ?? BigInt(0),
+        taxType: taxSelection?.taxType ?? null,
+        taxRate: taxSelection?.taxRate ?? null,
       },
     }),
   ]);

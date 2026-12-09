@@ -17,6 +17,9 @@ import { calcTax, getTaxConfig, splitStoredTax } from '../tax.ts';
 import {
   taxSelections,
   defaultTaxSelection,
+  parseStoredTaxSelection,
+  selectionForProvince,
+  selectionFromStored,
   type TaxSelection,
 } from '../tax-select.ts';
 
@@ -153,4 +156,79 @@ test('single Select: defaults to the business province rate', () => {
   // Unknown province falls back to Ontario.
   const fallback = defaultTaxSelection(getTaxConfig('CA', 'XX'));
   assert.equal(fallback.id, 'ON');
+});
+
+/**
+ * 2026-12-09 morning QA quote-tax fix (m37): a quote never stored the tax
+ * it was built with, and /quotes/new never defaulted the tax from the
+ * customer's province. These tests pin the pure pieces: the province ->
+ * selection default, the submitted-pair parser the server actions trust,
+ * and the stored-pair -> selection round-trip the detail page and the
+ * items editor initialise from. The $150 Quebec case is the exact defect
+ * scenario: $150 + GST $7.50 + QST $14.96 = $172.46, not $169.50 HST.
+ */
+test('quote tax: province default resolves QC to GST+QST 14.975', () => {
+  const qc = selectionForProvince('QC');
+  assert.ok(qc);
+  assert.equal(qc.id, 'QC');
+  assert.equal(qc.taxType, 'GST+QST');
+  assert.equal(qc.taxRate, 14.975);
+
+  const on = selectionForProvince('ON');
+  assert.ok(on);
+  assert.equal(on.taxType, 'HST');
+  assert.equal(on.taxRate, 13);
+
+  // Case-insensitive; missing/unknown province leaves the selection alone.
+  assert.equal(selectionForProvince('qc')?.id, 'QC');
+  assert.equal(selectionForProvince(null), null);
+  assert.equal(selectionForProvince(''), null);
+  assert.equal(selectionForProvince('XX'), null);
+});
+
+test('quote tax: $150 Quebec quote totals $172.46, not $169.50 HST', () => {
+  const sel = selectionForProvince('QC');
+  assert.ok(sel);
+  const { taxAmount, breakdown } = calcTax(150, {
+    taxes: splitStoredTax(sel.taxType, sel.taxRate),
+  });
+  assert.equal(taxAmount, 22.46);
+  assert.deepEqual(
+    breakdown.map((b) => [b.name, b.rate, b.amount]),
+    [
+      ['GST', 5, 7.5],
+      ['QST', 9.975, 14.96],
+    ]
+  );
+  assert.equal(150 + taxAmount, 172.46);
+});
+
+test('quote tax: submitted taxType + taxRate pair parses, garbage does not', () => {
+  assert.deepEqual(parseStoredTaxSelection('GST+QST', '14.975'), {
+    taxType: 'GST+QST',
+    taxRate: 14.975,
+  });
+  assert.deepEqual(parseStoredTaxSelection('hst', 13), {
+    taxType: 'HST',
+    taxRate: 13,
+  });
+  assert.equal(parseStoredTaxSelection('VAT', '20'), null);
+  assert.equal(parseStoredTaxSelection('HST', 'abc'), null);
+  assert.equal(parseStoredTaxSelection('HST', ''), null);
+  assert.equal(parseStoredTaxSelection('HST', null), null);
+  assert.equal(parseStoredTaxSelection(null, '13'), null);
+  assert.equal(parseStoredTaxSelection('HST', '101'), null);
+  assert.equal(parseStoredTaxSelection('HST', '-1'), null);
+});
+
+test('quote tax: stored selection round-trips to the Select option', () => {
+  assert.equal(selectionFromStored('GST+QST', 14.975)?.id, 'QC');
+  assert.equal(selectionFromStored('HST', 13)?.id, 'ON');
+  assert.equal(selectionFromStored('GST', 0)?.id, 'NONE');
+  // A rate no province produces matches nothing (legacy/unknown rows).
+  assert.equal(selectionFromStored('HST', 99), null);
+  assert.equal(selectionFromStored(null, 13), null);
+  assert.equal(selectionFromStored('HST', null), null);
+  // Float storage round-trip tolerance.
+  assert.equal(selectionFromStored('GST+QST', 14.9750001)?.id, 'QC');
 });

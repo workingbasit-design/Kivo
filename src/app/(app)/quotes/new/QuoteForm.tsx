@@ -9,6 +9,7 @@ import LineItemsEditor from '@/components/LineItemsEditor';
 import MorphSelect from '@/components/MorphSelect';
 import { Button, Card, DateField, Input, Select } from '@/components/kit';
 import { TaxSelect, defaultTaxSelection, type TaxSelection } from '../../_components/TaxSelect';
+import { taxSelections } from '@/lib/tax-select';
 import { formatMoney } from '@/lib/money';
 import { calcTax, splitStoredTax, type TaxConfig } from '@/lib/tax';
 import type { Locale } from '@/lib/i18n';
@@ -44,7 +45,7 @@ export default function QuoteForm({
   onCancel,
   initialTemplateId = '',
 }: {
-  customers: { id: string; name: string }[];
+  customers: { id: string; name: string; province: string | null }[];
   taxConfig: TaxConfig;
   /** M2: when false the business may not charge GST/HST, so the builder
    *  shows no tax control and posts a zero rate. The server enforces it
@@ -91,6 +92,34 @@ export default function QuoteForm({
     gstHstRegistered ? defaultTaxSelection(taxConfig) : NO_TAX
   );
 
+  // 2026-12-09 morning QA quote-tax fix (defect 1): picking a customer
+  // sets the tax DEFAULT to the customer's own province — the 2026-11-22
+  // invoice-form pattern. An ON business quoting a Quebec customer no
+  // longer defaults to Ontario HST. It never locks the TaxSelect, which
+  // stays freely overridable, and a manual TaxSelect change clears the
+  // basis either way. A customer with no province leaves the selection
+  // untouched.
+  type TaxBasis = { kind: 'customer'; province: string } | null;
+  const [taxBasis, setTaxBasis] = useState<TaxBasis>(null);
+  const onCustomerChange = (value: string) => {
+    setCustomerId(value);
+    const custProvince =
+      customers.find((c) => c.id === value)?.province ?? null;
+    if (custProvince) {
+      const sel = taxSelections(locale).find(
+        (s) => s.id === custProvince.toUpperCase()
+      );
+      if (sel) {
+        setTaxSel(sel);
+        setTaxBasis({ kind: 'customer', province: custProvince });
+      } else {
+        setTaxBasis(null);
+      }
+    } else {
+      setTaxBasis(null);
+    }
+  };
+
   // createQuote redirects to the new quote page on success; toast on failure only.
   useResultToast(state, {});
 
@@ -124,7 +153,7 @@ export default function QuoteForm({
             placeholder={t(locale, 'quotes.selectCustomer')}
             options={customers.map((c) => ({ value: c.id, label: c.name }))}
             value={customerId}
-            onChange={setCustomerId}
+            onChange={onCustomerChange}
           />
           <input type="hidden" name="customerId" value={customerId} required />
           {customers.length === 0 && (
@@ -186,12 +215,25 @@ export default function QuoteForm({
         </h2>
         <div className="min-w-0">
           {gstHstRegistered ? (
-            <TaxSelect
-              locale={locale}
-              label={t(locale, 't10money.taxSelectLabel')}
-              value={taxSel}
-              onChange={setTaxSel}
-            />
+            <>
+              <TaxSelect
+                locale={locale}
+                label={t(locale, 't10money.taxSelectLabel')}
+                value={taxSel}
+                onChange={(sel) => {
+                  setTaxSel(sel);
+                  setTaxBasis(null);
+                }}
+              />
+              {taxBasis && (
+                <p className="text-xs text-ink-2">
+                  {t(locale, 'billing.taxCustomerHint').replace(
+                    '{province}',
+                    taxBasis.province
+                  )}
+                </p>
+              )}
+            </>
           ) : (
             /* M2: not registered to collect GST/HST — no rate to pick. */
             <p className="text-xs text-ink-2">

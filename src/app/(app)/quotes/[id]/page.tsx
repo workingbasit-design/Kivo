@@ -10,8 +10,13 @@ import { formatMoney, centsToDollars } from '@/lib/money';
 import { lineMargin, summarizeLineMargins } from '@/lib/line-margin';
 import MoneyText from '@/components/MoneyText';
 import DateTimeText from '@/components/DateTimeText';
-import { getTaxConfig } from '@/lib/tax';
+import { getTaxConfig, splitStoredTax } from '@/lib/tax';
 import { quoteDisplayTax } from '@/lib/quote-totals';
+import {
+  defaultTaxSelection,
+  selectionForProvince,
+  selectionFromStored,
+} from '@/lib/tax-select';
 import { getLocale } from '@/lib/i18n/server';
 import { t, type Locale } from '@/lib/i18n';
 import MoneyExplainer from '@/components/MoneyExplainer';
@@ -105,11 +110,31 @@ export default async function QuoteDetailPage({
   // settings alone invented a phantom "HST 13% $17.26" line — 2026-11-13
   // deep test). Unregistered: taxLines is empty, taxable == total.
   const totalDollars = centsToDollars(quote.totalCents);
+  // m37 (2026-12-09 quote-tax fix): display the tax the quote was built
+  // with. Legacy quotes (null stored selection) fall back to the business
+  // region settings, as before.
+  const displayTaxes =
+    quote.taxType != null && quote.taxRate != null
+      ? splitStoredTax(quote.taxType, quote.taxRate)
+      : taxConfig.taxes;
+  // Footnote label follows the same selection (a QC-taxed quote says
+  // "GST 5% + QST 9.975%", not the business region's "HST 13%").
+  const displayTaxLabel =
+    quote.taxType != null && quote.taxRate != null
+      ? displayTaxes.map((l) => `${l.name} ${l.rate}%`).join(' + ')
+      : taxConfig.label;
   const { taxable, taxLines } = quoteDisplayTax(
     totalDollars,
-    taxConfig.taxes,
+    displayTaxes,
     quote.business.gstHstRegistered
   );
+  // The items editor starts on the same selection (stored, else the
+  // customer-province default, else the business default), so saving an
+  // edit keeps the quote's tax instead of reverting to the business rate.
+  const editorTax =
+    selectionFromStored(quote.taxType, quote.taxRate, locale) ??
+    selectionForProvince(quote.customer.province, locale) ??
+    defaultTaxSelection(taxConfig);
   // Track 8D quotes persist their line items; older quotes only have a total.
   const hasLineItems = quote.lineItems.length > 0;
   const itemsSubtotal = round2(
@@ -349,6 +374,8 @@ export default async function QuoteDetailPage({
         <QuoteItemsEditor
           quoteId={quote.id}
           locale={locale}
+          gstHstRegistered={quote.business.gstHstRegistered}
+          initialTax={editorTax}
           initial={{
             items: quote.lineItems.map((item) => ({
               desc: item.description,
@@ -434,8 +461,11 @@ export default async function QuoteDetailPage({
 
       {quote.business.gstHstRegistered && (
         <p className="text-[11px] text-ink-2">
-          {taxConfig.label} is included in this quote, based on your region settings
-          (Settings → Region & tax).
+          {displayTaxLabel} is included in this quote
+          {quote.taxType == null && (
+            <>, based on your region settings (Settings → Region & tax)</>
+          )}
+          .
         </p>
       )}
     </div>

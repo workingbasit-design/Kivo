@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { t, type Locale } from '@/lib/i18n';
 import { Card, Button } from '@/components/kit';
 import LineItemsEditor from '@/components/LineItemsEditor';
+import { TaxSelect, type TaxSelection } from '../../_components/TaxSelect';
 import { updateQuoteItems, type ActionResult } from '@/app/actions/quotes';
 import { } from '@/components/kit';
 
@@ -33,11 +34,20 @@ function useResultToast<T extends { ok?: boolean; error?: string }>(
 /**
  * Draft-only line-item editor on the quote detail page. Posts the new items
  * (and discount) to updateQuoteItems; the server recomputes the total.
+ *
+ * 2026-12-09 morning QA quote-tax fix (defect 2): the editor also posts
+ * the tax selection. Before this it posted no tax fields at all, so saving
+ * an edit recomputed the total from the BUSINESS default and silently
+ * reverted a QC-taxed quote to Ontario HST — a wrong-tax quote could not
+ * be corrected without recreating it. The TaxSelect starts on the quote's
+ * stored selection (or the customer-province default for legacy quotes).
  */
 export default function QuoteItemsEditor({
   quoteId,
   locale,
   initial,
+  initialTax,
+  gstHstRegistered = true,
 }: {
   quoteId: string;
   locale: Locale;
@@ -46,12 +56,17 @@ export default function QuoteItemsEditor({
     discountType: 'PERCENT' | 'AMOUNT' | null;
     discountValue: number | null;
   };
+  /** The quote's stored tax selection (detail page resolves the default). */
+  initialTax: TaxSelection;
+  /** M2: an unregistered business charges no tax — no control to show. */
+  gstHstRegistered?: boolean;
 }) {
   const [state, formAction, isPending] = useActionState<ActionResult, FormData>(
     updateQuoteItems,
     {}
   );
   const [open, setOpen] = useState(false);
+  const [taxSel, setTaxSel] = useState<TaxSelection>(initialTax);
 
   useResultToast(state, {
     success: t(locale, 't10money.quoteItemsSaved'),
@@ -66,6 +81,12 @@ export default function QuoteItemsEditor({
       ) : (
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="id" value={quoteId} />
+          {gstHstRegistered && (
+            <>
+              <input type="hidden" name="taxType" value={taxSel.taxType} />
+              <input type="hidden" name="taxRate" value={taxSel.taxRate} />
+            </>
+          )}
           <h2 className="text-sm font-bold text-ink">{t(locale, 'quoteItems.editItems')}</h2>
           <LineItemsEditor
             locale={locale}
@@ -75,6 +96,16 @@ export default function QuoteItemsEditor({
               value: initial.discountValue != null ? String(initial.discountValue) : '',
             }}
           />
+          {gstHstRegistered && (
+            <div className="min-w-0">
+              <TaxSelect
+                locale={locale}
+                label={t(locale, 't10money.taxSelectLabel')}
+                value={taxSel}
+                onChange={setTaxSel}
+              />
+            </div>
+          )}
           {state?.error && (
             <p className="text-xs font-semibold text-danger">{state.error}</p>
           )}
