@@ -405,6 +405,39 @@ test('extractCustomerName: trailing preposition dropped ("for Priya on 25 oct")'
   assert.equal(extractCustomerName('plumbing for Priya on 25 oct, 900 dollars'), 'Priya');
 });
 
+// --- Regression: 2026-12-10 end-user deep test (copilot draft_quote) ---
+// A customer name ending in "ON" was truncated to "Qatest Cust" because
+// "on" is a preposition stopword; a hyphenated name ("Walk-in") was cut
+// to its first word; and "for <name> for <service>" returned null.
+test('extractCustomerName: trailing "ON" kept when name abuts the service cue', () => {
+  assert.equal(
+    extractCustomerName('Draft a quote for QATEST Cust ON for furnace tune-up at $150'),
+    'Qatest Cust On'
+  );
+});
+
+test('extractCustomerName: trailing "ON" kept at end of message', () => {
+  assert.equal(extractCustomerName('Draft a quote for QATEST Cust ON'), 'Qatest Cust On');
+});
+
+test('extractCustomerName: hyphenated name kept whole ("QATEST Walk-in")', () => {
+  assert.equal(
+    extractCustomerName('Draft a quote for QATEST Walk-in for furnace tune-up at $150'),
+    'Qatest Walk-in'
+  );
+});
+
+test('extractCustomerName: "for <name> for <service>" yields the name', () => {
+  assert.equal(
+    extractCustomerName('Draft a quote for Sarah for furnace tune-up at $150'),
+    'Sarah'
+  );
+});
+
+test('extractCustomerName: time word still dropped at end of message', () => {
+  assert.equal(extractCustomerName('Book a job for John Smith tomorrow'), 'John Smith');
+});
+
 test('extractCustomerName: "for Sarah tomorrow at 3pm" yields Sarah', () => {
   assert.equal(extractCustomerName('AC repair for Sarah tomorrow at 3pm, $800'), 'Sarah');
 });

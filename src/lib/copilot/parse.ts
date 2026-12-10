@@ -542,6 +542,7 @@ function capitalizeWord(w: string): string {
 const DATE_TIME_WORDS = new Set<string>([
   'today', 'tomorrow', 'morning', 'evening', 'afternoon', 'night',
   'matin', 'soir', 'soiree', 'apres', 'midi', 'nuit',
+  'demain', 'aujourdhui',
   'week', 'semaine', 'weekend', 'next', 'last', 'this',
   ...Object.keys(WEEKDAYS),
   ...Object.keys(MONTHS),
@@ -566,8 +567,16 @@ const NAMEABLE_DOC_NOUNS = new Set<string>([
  * words ("for Sarah tomorrow at 3pm" -> "Sarah"), but reject the capture
  * when a non-date/time filler appears mid-phrase ("for Nonexistent Person
  * XYZ" -> null: booking under a half-guessed name is worse than asking).
+ *
+ * `afterText` is the message text right after the capture. It decides
+ * whether a trailing stopword belongs to the name (2026-12-10 deep test):
+ * a name that runs straight into the service cue ("... Cust ON for
+ * furnace ...") keeps its trailing token — "ON" is a real name ending,
+ * not the preposition "on" in "for Priya on 25 oct". A name ending the
+ * message at the capture cap keeps it only as a short all-caps suffix
+ * ("ON", "QC"). A trailing date/time word is never kept.
  */
-function leadingName(rawToks: string[]): string | null {
+function leadingName(rawToks: string[], afterText = ''): string | null {
   // Tokens starting with a digit are never part of a name - they are time
   // or phone fragments ("3pm", "355707"). Dropping them here lets the name
   // captures below accept digit-CONTAINING tokens ("Inl3") without
@@ -577,11 +586,32 @@ function leadingName(rawToks: string[]): string | null {
   const toks = rawToks
     .map((t) => t.trim())
     .filter((t, i, arr) => (t.length >= 2 || i === arr.length - 1) && !/^\d/.test(t));
+  // Keep a trailing stopword when the name abuts the service cue ("for"/"pour")
+  // or runs to the end of the message at the capture cap: the token is the
+  // name's last word, not a filler. Date/time words are never kept, so
+  // "Book a job for John Smith tomorrow" still yields "John Smith". The
+  // end-of-message branch only fires for a short all-caps suffix ("ON",
+  // "QC"): a plain word there is a filler ("... Tremblay demain",
+  // "John Smith with phone ..." both end the message inside the capture).
+  const after = afterText.trim();
+  const lastLower = toks.length > 0 ? toks[toks.length - 1].toLowerCase() : '';
+  const lastTok = toks.length > 0 ? toks[toks.length - 1] : '';
+  const keepTrailing =
+    toks.length > 1 &&
+    lastLower.length > 1 &&
+    NAME_STOPWORDS.has(lastLower) &&
+    !DATE_TIME_WORDS.has(lastLower) &&
+    (/^(for|pour)\b/i.test(after) ||
+      (after === '' &&
+        rawToks.length >= 3 &&
+        lastTok.length <= 3 &&
+        lastTok === lastTok.toUpperCase()));
   // A trailing single letter is a name initial ("QATEST Cust A", "John A",
   // 2026-12-08 deep test) — it is never a filler word, even when it
   // collides with a stopword ("a" is an article, 2026-12-08 fix). Only
   // multi-letter trailing stopwords are stripped.
   while (
+    !keepTrailing &&
     toks.length > 1 &&
     toks[toks.length - 1].length > 1 &&
     NAME_STOPWORDS.has(toks[toks.length - 1].toLowerCase())
@@ -601,6 +631,18 @@ function leadingName(rawToks: string[]): string | null {
       continue;
     }
     if (NAME_STOPWORDS.has(lower)) {
+      // The service cue ends the name: "for Sarah for furnace tune-up"
+      // yields "Sarah", not null (2026-12-10 deep test). The name before
+      // the cue is complete; the service words after it are not name.
+      if ((lower === 'for' || lower === 'pour') && name.length > 0) {
+        return name.map(capitalizeWord).join(' ');
+      }
+      // A trailing stopword kept by the rule above is the name's last
+      // word ("QATEST Cust ON" before "for furnace ...").
+      if (keepTrailing && i === toks.length - 1) {
+        name.push(toks[i]);
+        continue;
+      }
       // A document noun between two real name tokens is part of the name
       // ("QATEST Quote Cust", 2026-12-08 deep test); a leading document
       // noun still ends the name ("for Quote Cust" -> null, the
@@ -655,12 +697,16 @@ export function extractCustomerName(raw: string): string | null {
   // at 3pm" -> "Sarah". A trailing single-letter initial is part of the
   // name ("for QATEST Cust D" -> "QATEST Cust D", 2026-12-08 deep test:
   // the {2,25} floor used to drop the "D", the draft then asked
-  // "Did you mean ...?" and no reply could repair it).
+  // "Did you mean ...?" and no reply could repair it). Name tokens may be
+  // hyphenated ("QATEST Walk-in", 2026-12-10 deep test).
   const mFor = text.match(
-    /\b(?:for|pour)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)(?=[\s,]|$)/i
+    /\b(?:for|pour)\s+([A-Za-z]{2,25}(?:-[A-Za-z0-9]{1,25})?(?:\s+[A-Za-z0-9]{2,25}(?:-[A-Za-z0-9]{1,25})?){0,2}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)(?=[\s,]|$)/i
   );
   if (mFor) {
-    const name = leadingName(mFor[1].split(/\s+/));
+    const name = leadingName(
+      mFor[1].split(/\s+/),
+      text.slice((mFor.index ?? 0) + mFor[0].length)
+    );
     if (name) return name;
   }
 
@@ -669,10 +715,13 @@ export function extractCustomerName(raw: string): string | null {
   // never leaks into the result. Same trailing-initial allowance as "for"
   // above ("named John D" -> "John D").
   const mNamed = text.match(
-    /\b(?:named|nomme|nommee|appele|appelle|s\s*appelle)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)/i
+    /\b(?:named|nomme|nommee|appele|appelle|s\s*appelle)\s+([A-Za-z]{2,25}(?:-[A-Za-z0-9]{1,25})?(?:\s+[A-Za-z0-9]{2,25}(?:-[A-Za-z0-9]{1,25})?){0,2}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)/i
   );
   if (mNamed) {
-    const name = leadingName(mNamed[1].split(/\s+/));
+    const name = leadingName(
+      mNamed[1].split(/\s+/),
+      text.slice((mNamed.index ?? 0) + mNamed[0].length)
+    );
     if (name) return name;
   }
 
@@ -680,7 +729,7 @@ export function extractCustomerName(raw: string): string | null {
   // A possessive almost always marks the customer; fillers ("tomorrow's",
   // "it's") are rejected by the stopword check.
   const mPoss = text.match(
-    /\b([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,1})['\u2019]s\b/i
+    /\b([A-Za-z]{2,25}(?:-[A-Za-z0-9]{1,25})?(?:\s+[A-Za-z0-9]{2,25}(?:-[A-Za-z0-9]{1,25})?){0,1})['\u2019]s\b/i
   );
   if (mPoss) {
     // A leading booking verb is not part of the name ("schedule Sarah's"
@@ -689,7 +738,10 @@ export function extractCustomerName(raw: string): string | null {
     while (rawToks.length > 1 && BOOKING_VERBS.has(rawToks[0].toLowerCase())) {
       rawToks.shift();
     }
-    const name = leadingName(rawToks);
+    const name = leadingName(
+      rawToks,
+      text.slice((mPoss.index ?? 0) + mPoss[0].length)
+    );
     if (name) return name;
   }
 
@@ -713,10 +765,13 @@ export function extractCustomerName(raw: string): string | null {
   // and a "with"/"phone"/number cue. The m2 pattern above can't handle the
   // "with phone +..." tail, so capture up to that cue explicitly.
   const m2b = text.match(
-    /(?:customer|client)\s+([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,2})\s+(?:with\s+)?(?:phone|tel|telephone|mobile|cell)?\s*\+?[\d][\d\s\-.()]{5,17}/i
+    /(?:customer|client)\s+([A-Za-z]{2,25}(?:-[A-Za-z0-9]{1,25})?(?:\s+[A-Za-z0-9]{2,25}(?:-[A-Za-z0-9]{1,25})?){0,2})\s+(?:with\s+)?(?:phone|tel|telephone|mobile|cell)?\s*\+?[\d][\d\s\-.()]{5,17}/i
   );
   if (m2b) {
-    const name = leadingName(m2b[1].split(/\s+/));
+    const name = leadingName(
+      m2b[1].split(/\s+/),
+      text.slice((m2b.index ?? 0) + m2b[0].length)
+    );
     if (name) return name;
   }
 
@@ -727,10 +782,13 @@ export function extractCustomerName(raw: string): string | null {
   // phone chunk may sit between the name and "for". Tried after the
   // explicit patterns above: a "for <name>" always wins.
   const mForBefore = text.match(
-    /\b(?:schedule|scheduling|book|booking|booked|create|add|plan|arrange|reserver|reserve|reservation|planifier|planifie|ajouter|ajoute|creer|cree)\s+(?:(?:a|an|the|un|une|le|la|les|des|du)\s+)?([A-Za-z]{2,25}(?:\s+[A-Za-z0-9]{2,25}){0,1}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)(?:\s+\+?[\d][\d\s\-.()]{5,17})?\s+(?:for|pour)\b/i
+    /\b(?:schedule|scheduling|book|booking|booked|create|add|plan|arrange|reserver|reserve|reservation|planifier|planifie|ajouter|ajoute|creer|cree)\s+(?:(?:a|an|the|un|une|le|la|les|des|du)\s+)?([A-Za-z]{2,25}(?:-[A-Za-z0-9]{1,25})?(?:\s+[A-Za-z0-9]{2,25}(?:-[A-Za-z0-9]{1,25})?){0,1}(?:\s+[A-Za-z](?![A-Za-z0-9]))?)(?:\s+\+?[\d][\d\s\-.()]{5,17})?\s+(?:for|pour)\b/i
   );
   if (mForBefore) {
-    const name = leadingName(mForBefore[1].split(/\s+/));
+    const name = leadingName(
+      mForBefore[1].split(/\s+/),
+      text.slice((mForBefore.index ?? 0) + mForBefore[0].length)
+    );
     if (name) return name;
   }
 
