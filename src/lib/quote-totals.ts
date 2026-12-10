@@ -76,6 +76,30 @@ export function quoteDisplayTax(
   return { rate, taxAmount, taxable, taxLines };
 }
 
+/**
+ * Whether a stored quote total is tax-inclusive, i.e. the detail / sign /
+ * public pages must show its tax lines and an items edit must keep its tax.
+ * A quote carries a stored tax selection ONLY when tax was applied at
+ * creation: quoteTaxesFromForm stores null for an unregistered business
+ * (M2), so a non-null stored selection with a positive rate proves this
+ * quote's total includes tax even if the business has since deregistered
+ * (or a settings toggle flipped GST off). Without that, a tax-inclusive
+ * quote viewed while unregistered shows Subtotal $150.00 and Total
+ * $169.50 with no tax line to explain the $19.50 gap (2026-12-10 morning
+ * QA: approved ON quote Q-0002). Legacy quotes with no stored selection
+ * still fall back to the business's current registration flag, so an
+ * unregistered business never shows phantom tax backed out of the total
+ * (2026-11-13 deep test). A stored NONE / 0% rate means no tax was
+ * charged, so it shows no lines either.
+ */
+export function quoteTaxApplies(
+  registered: boolean,
+  taxType: string | null,
+  taxRate: number | null
+): boolean {
+  return registered || (taxType != null && taxRate != null && taxRate > 0);
+}
+
 export function computeQuoteTotals(
   items: { qty: number; unitPrice: number }[],
   discount: { type: DiscountType; value: number | null },

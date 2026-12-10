@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { Card } from '@/components/kit';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteDisplayTax } from '@/lib/quote-totals';
+import { quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
 import { formatMoney, centsToDollars } from '@/lib/money';
 import { formatDateShort } from '@/lib/utils';
 import { getLocale } from '@/lib/i18n/server';
@@ -51,7 +51,11 @@ export default async function SignPreparePage({
     quote.taxType != null && quote.taxRate != null
       ? splitStoredTax(quote.taxType, quote.taxRate)
       : taxConfig.taxes,
-    quote.business.gstHstRegistered
+    quoteTaxApplies(
+      quote.business.gstHstRegistered,
+      quote.taxType,
+      quote.taxRate
+    )
   );
 
   return (

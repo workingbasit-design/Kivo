@@ -19,7 +19,7 @@ import {
 } from '@/lib/tax-select';
 import { QUOTE_TRANSITIONS } from '@/lib/quote-status';
 import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expiry';
-import { computeQuoteTotals, type DiscountType } from '@/lib/quote-totals';
+import { computeQuoteTotals, quoteTaxApplies, type DiscountType } from '@/lib/quote-totals';
 import { parseDepositAmount } from '@/lib/quote-deposit';
 import {
   getActiveShareToken,
@@ -327,10 +327,18 @@ export async function updateQuoteItems(
   // m37: the editor posts the tax selection with the items, so saving an
   // edit no longer silently recomputes from the business default and
   // reverts a QC-taxed quote to Ontario HST. Persist it with the new total.
+  // A draft that already carries stored tax keeps it even if the business
+  // has since deregistered (quoteTaxApplies): the total was built
+  // tax-inclusive, so an items edit while GST is off must not silently
+  // strip the tax and rewrite the agreed price (2026-12-10 morning QA).
   const { taxes: quoteTaxes, selection: taxSelection } = quoteTaxesFromForm(
     formData,
     taxConfig,
-    business?.gstHstRegistered ?? false
+    quoteTaxApplies(
+      business?.gstHstRegistered ?? false,
+      quote.taxType,
+      quote.taxRate
+    )
   );
   const totals = computeQuoteTotals(
     items.map((i) => ({ qty: i.qty, unitPrice: i.rate })),

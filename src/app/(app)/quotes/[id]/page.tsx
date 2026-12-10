@@ -11,7 +11,7 @@ import { lineMargin, summarizeLineMargins } from '@/lib/line-margin';
 import MoneyText from '@/components/MoneyText';
 import DateTimeText from '@/components/DateTimeText';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteDisplayTax } from '@/lib/quote-totals';
+import { quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
 import {
   defaultTaxSelection,
   selectionForProvince,
@@ -126,7 +126,11 @@ export default async function QuoteDetailPage({
   const { taxable, taxLines } = quoteDisplayTax(
     totalDollars,
     displayTaxes,
-    quote.business.gstHstRegistered
+    quoteTaxApplies(
+      quote.business.gstHstRegistered,
+      quote.taxType,
+      quote.taxRate
+    )
   );
   // The items editor starts on the same selection (stored, else the
   // customer-province default, else the business default), so saving an

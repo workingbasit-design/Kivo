@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeQuoteTotals, quoteDisplayTax } from '../quote-totals.ts';
+import { computeQuoteTotals, quoteDisplayTax, quoteTaxApplies } from '../quote-totals.ts';
 
 const noDiscount = { type: null as null, value: null };
 
@@ -176,4 +176,44 @@ test('quoteDisplayTax: zero total shows no tax even when registered', () => {
   assert.equal(r.taxAmount, 0);
   assert.equal(r.taxable, 0);
   assert.deepEqual(r.taxLines, [{ name: 'HST', rate: 13, amount: 0 }]);
+});
+
+test('quoteTaxApplies: stored tax proves tax-inclusive even after deregistration (2026-12-10 morning QA)', () => {
+  // The approved ON quote Q-0002 was built tax-inclusive ($150 + HST 13%
+  // = $169.50) while GST was on, then the business toggled GST off and the
+  // detail page showed Subtotal $150.00 / Total $169.50 with no tax line.
+  // quoteTaxesFromForm stores null for an unregistered business (M2), so a
+  // stored selection can only exist when tax was applied at creation.
+  assert.equal(quoteTaxApplies(false, 'ON', 13), true);
+  assert.equal(quoteTaxApplies(false, 'GST+QST', 14.975), true);
+  assert.equal(quoteTaxApplies(true, 'ON', 13), true);
+});
+
+test('quoteTaxApplies: no stored tax falls back to current registration (M2 guard preserved)', () => {
+  // Legacy quote, no stored selection: an unregistered business must still
+  // show no tax lines (2026-11-13 phantom-line deep test).
+  assert.equal(quoteTaxApplies(false, null, null), false);
+  assert.equal(quoteTaxApplies(true, null, null), true);
+});
+
+test('quoteTaxApplies: stored NONE / 0% rate means no tax was charged', () => {
+  assert.equal(quoteTaxApplies(false, 'NONE', 0), false);
+  assert.equal(quoteTaxApplies(false, 'HST', 0), false);
+});
+
+test('quoteDisplayTax + quoteTaxApplies: deregistered business still shows the stored HST line', () => {
+  // End-to-end of the bug scenario through the two functions the pages use:
+  // $169.50 total, stored ON 13%, business now unregistered.
+  const applies = quoteTaxApplies(false, 'ON', 13);
+  const r = quoteDisplayTax(169.5, [{ name: 'HST', rate: 13 }], applies);
+  assert.equal(r.taxAmount, 19.5);
+  assert.equal(r.taxable, 150);
+  assert.deepEqual(r.taxLines, [{ name: 'HST', rate: 13, amount: 19.5 }]);
+});
+
+test('quoteDisplayTax + quoteTaxApplies: unregistered business with no stored tax still shows no lines', () => {
+  const applies = quoteTaxApplies(false, null, null);
+  const r = quoteDisplayTax(150, [{ name: 'HST', rate: 13 }], applies);
+  assert.deepEqual(r.taxLines, []);
+  assert.equal(r.taxable, 150);
 });

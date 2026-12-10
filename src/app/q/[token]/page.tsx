@@ -10,7 +10,7 @@ import { formatCents, centsToDollars } from '@/lib/money';
 import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteDisplayTax } from '@/lib/quote-totals';
+import { quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
 import QuotePortalActions from '@/components/QuotePortalActions';
 import { isQuoteExpired } from '@/lib/quote-expiry';
 import PortalNotice from '@/components/PortalNotice';
@@ -115,7 +115,11 @@ export default async function QuotePortalPage({
     quote.taxType != null && quote.taxRate != null
       ? splitStoredTax(quote.taxType, quote.taxRate)
       : taxConfig.taxes,
-    quote.business.gstHstRegistered
+    quoteTaxApplies(
+      quote.business.gstHstRegistered,
+      quote.taxType,
+      quote.taxRate
+    )
   );
 
   const selectedAddons = quote.addons.filter((a) => a.selected);
