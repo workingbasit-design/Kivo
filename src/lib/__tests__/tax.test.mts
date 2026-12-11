@@ -9,6 +9,7 @@ import {
   calcTax,
   totalTaxRate,
   defaultTaxType,
+  gatedTaxConfig,
   splitStoredTax,
   taxIdLabelForRegion,
   CA_PROVINCES,
@@ -98,4 +99,45 @@ test('splitStoredTax round-trips composites', () => {
 test('tax ID label is GST/HST in English, TPS/TVQ in French', () => {
   assert.equal(taxIdLabelForRegion('CA', 'en'), 'GST/HST number');
   assert.equal(taxIdLabelForRegion('CA', 'fr'), 'N° TPS/TVQ');
+});
+
+// 2026-12-11: batch invoicing billed 13% HST to a business that was NOT
+// registered to collect GST/HST (preview $100 + $13 = $113, invoice
+// $250 + HST $32.50 = $282.50). gatedTaxConfig is the single gate every
+// automatically-derived tax path (batch, milestone, scheduled, job total)
+// must go through; the manual invoice path enforces the same rule in
+// invoices.ts.
+test('gatedTaxConfig: unregistered Ontario business charges no tax', () => {
+  const gated = gatedTaxConfig(false, getTaxConfig('CA', 'ON'));
+  assert.equal(gated.taxRate, 0);
+  assert.equal(gated.taxType, 'GST');
+  assert.deepEqual(gated.taxes, []);
+  assert.equal(calcTax(100, { taxes: gated.taxes }).taxAmount, 0);
+  assert.equal(calcTax(250, { taxes: gated.taxes }).taxAmount, 0);
+});
+
+test('gatedTaxConfig: registered Ontario business keeps HST 13%', () => {
+  const gated = gatedTaxConfig(true, getTaxConfig('CA', 'ON'));
+  assert.equal(gated.taxRate, 13);
+  assert.equal(gated.taxType, 'HST');
+  assert.deepEqual(gated.taxes, [{ name: 'HST', rate: 13 }]);
+  assert.equal(calcTax(100, { taxes: gated.taxes }).taxAmount, 13);
+});
+
+test('gatedTaxConfig: registered Quebec business keeps GST+QST 14.975%', () => {
+  const gated = gatedTaxConfig(true, getTaxConfig('CA', 'QC'));
+  assert.equal(gated.taxRate, 14.975);
+  assert.equal(gated.taxType, 'GST+QST');
+  assert.equal(calcTax(150, { taxes: gated.taxes }).taxAmount, 22.46);
+});
+
+test('gatedTaxConfig: unregistered Quebec business stores plain GST at 0, never GST+QST', () => {
+  // 'GST+QST' at rate 0 would split into GST 5% / QST -5% on the detail
+  // page (splitStoredTax derives the provincial share as total - 5).
+  const gated = gatedTaxConfig(false, getTaxConfig('CA', 'QC'));
+  assert.equal(gated.taxRate, 0);
+  assert.equal(gated.taxType, 'GST');
+  assert.deepEqual(splitStoredTax(gated.taxType, gated.taxRate), [
+    { name: 'GST', rate: 0 },
+  ]);
 });

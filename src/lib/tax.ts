@@ -209,6 +209,27 @@ export function defaultTaxType(config: Pick<TaxConfig, 'taxes'>): string {
 }
 
 /**
+ * M2 follow-up (2026-12-11): automatically-derived tax must respect GST/HST
+ * registration. The manual invoice path enforces this in invoices.ts, but
+ * batch, milestone and scheduled invoices (and job totals) derived tax from
+ * the province config alone, so an unregistered business was billed 13%
+ * HST on every batch invoice. When unregistered: rate 0, stored type 'GST'
+ * (so splitStoredTax never derives a bogus provincial split — the same
+ * convention invoices.ts uses), and no tax lines.
+ */
+export function gatedTaxConfig(
+  registered: boolean,
+  config: Pick<TaxConfig, 'taxes'>
+): { taxRate: number; taxType: string; taxes: TaxLine[] } {
+  if (!registered) return { taxRate: 0, taxType: 'GST', taxes: [] };
+  return {
+    taxRate: totalTaxRate(config),
+    taxType: defaultTaxType(config),
+    taxes: config.taxes,
+  };
+}
+
+/**
  * Split a stored invoice tax (taxType + total rate) back into its
  * component lines for display.
  *

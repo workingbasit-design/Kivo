@@ -35,7 +35,7 @@
 import { prisma } from './prisma.ts';
 import { LIST_MAX_SIZE } from './list-page.ts';
 import { dollarsToCents, centsToDollars } from './money.ts';
-import { getTaxConfig, totalTaxRate, calcTax, defaultTaxType } from './tax.ts';
+import { getTaxConfig, calcTax, gatedTaxConfig } from './tax.ts';
 import { resolveTaxProvince } from './property-tax.ts';
 import { nextDocumentNumber } from './numbering.ts';
 import {
@@ -65,17 +65,20 @@ type BusinessCtx = {
   timezone: string;
   regionCode: string | null;
   taxRegion: string | null;
+  /** 2026-12-11: scheduled invoices must not tax an unregistered business. */
+  gstHstRegistered: boolean;
 };
 
 async function businessContext(businessId: string): Promise<BusinessCtx> {
   const b = await prisma.business.findUnique({
     where: { id: businessId },
-    select: { timezone: true, regionCode: true, taxRegion: true },
+    select: { timezone: true, regionCode: true, taxRegion: true, gstHstRegistered: true },
   });
   return {
     timezone: b?.timezone || defaultTimezoneForRegion(b?.regionCode),
     regionCode: b?.regionCode ?? null,
     taxRegion: b?.taxRegion ?? null,
+    gstHstRegistered: b?.gstHstRegistered ?? false,
   };
 }
 
@@ -135,8 +138,11 @@ export async function generatePerVisitInvoice(
           businessTaxRegion: ctx.taxRegion,
         })
       );
-      const taxRate = totalTaxRate(taxConfig);
-      const taxAmount = calcTax(subtotal, taxConfig).taxAmount;
+      // 2026-12-11: gated on registration — an unregistered business
+      // charges no tax (same M2 hole as the batch path).
+      const gated = gatedTaxConfig(ctx.gstHstRegistered, taxConfig);
+      const taxRate = gated.taxRate;
+      const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
       const total = round2(subtotal + taxAmount);
       const num = await nextDocumentNumber(tx, businessId, 'INVOICE');
       const dateValue = parseDateInputInTimezone(todayInTimezone(ctx.timezone), ctx.timezone);
@@ -150,7 +156,7 @@ export async function generatePerVisitInvoice(
           taxRate,
           // 2026-11-06 deep test: store the tax type so the detail page
           // can split the rate into lines (see batch-invoicing.ts).
-          taxType: defaultTaxType(taxConfig),
+          taxType: gated.taxType,
           taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
           totalCents: dollarsToCents(total) ?? BigInt(0),
           status: 'DRAFT',
@@ -343,8 +349,11 @@ async function generateMonthlyForSeries(
         businessTaxRegion: ctx.taxRegion,
       })
     );
-    const taxRate = totalTaxRate(taxConfig);
-    const taxAmount = calcTax(subtotal, taxConfig).taxAmount;
+    // 2026-12-11: gated on registration — an unregistered business
+    // charges no tax (same M2 hole as the batch path).
+    const gated = gatedTaxConfig(ctx.gstHstRegistered, taxConfig);
+    const taxRate = gated.taxRate;
+    const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
     const total = round2(subtotal + taxAmount);
     const num = await nextDocumentNumber(tx, businessId, 'INVOICE');
     const dateValue = parseDateInputInTimezone(todayKey, ctx.timezone);
@@ -357,7 +366,7 @@ async function generateMonthlyForSeries(
         taxRate,
         // 2026-11-06 deep test: store the tax type so the detail page
         // can split the rate into lines (see batch-invoicing.ts).
-        taxType: defaultTaxType(taxConfig),
+        taxType: gated.taxType,
         taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
         totalCents: dollarsToCents(total) ?? BigInt(0),
         status: 'DRAFT',

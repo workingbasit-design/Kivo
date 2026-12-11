@@ -70,6 +70,7 @@ export default async function JobDetailPage({
       name: true,
       regionCode: true,
       taxRegion: true,
+      gstHstRegistered: true,
       timezone: true,
       defaultHourlyRateCents: true,
     },
@@ -229,10 +230,14 @@ export default async function JobDetailPage({
     businessTaxRegion: business?.taxRegion,
   });
   const taxConfig = getTaxConfig(business?.regionCode, taxProvince);
-  const taxRates = taxConfig.taxes.map((tx) => ({
-    taxType: tx.name,
-    rateBps: Math.round(tx.rate * 1000),
-  }));
+  // 2026-12-11: an unregistered business shows no tax on the job total —
+  // the same M2 gate as invoices. LineItems hides the $0 tax row.
+  const taxRates = (business?.gstHstRegistered ?? false)
+    ? taxConfig.taxes.map((tx) => ({
+        taxType: tx.name,
+        rateBps: Math.round(tx.rate * 1000),
+      }))
+    : [];
   const { taxCents } = calcTaxCents(priceCents, taxRates);
   const provinceName =
     CA_PROVINCES.find((p) => p.code === taxConfig.taxRegion)?.name ?? '';

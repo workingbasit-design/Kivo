@@ -68,10 +68,18 @@ export function LineItems({
         <span className="num text-right font-semibold text-ink">
           {fmt(subtotalCents)}
         </span>
-        <span className="text-ink-2">{taxLabel}</span>
-        <span className="num text-right font-semibold text-ink">
-          {fmt(taxCents)}
-        </span>
+        {/* 2026-12-11: no tax row when the amount is $0 — an unregistered
+            business (or a tax-free quote) must not show a tax line. The
+            invoice detail page already guards its lines the same way
+            (taxAmountDollars > 0). */}
+        {taxCents !== 0 && (
+          <>
+            <span className="text-ink-2">{taxLabel}</span>
+            <span className="num text-right font-semibold text-ink">
+              {fmt(taxCents)}
+            </span>
+          </>
+        )}
         <span className="text-[18px] font-bold text-ink">{totalLabel}</span>
         <span className="num text-[22px] font-bold text-right text-ink">
           {fmt(totalCents)}

@@ -11,7 +11,7 @@ import { invoiceDueAt } from '@/lib/invoice-paid';
 import { nextDocumentNumber } from '@/lib/numbering';
 import { getLocale } from '@/lib/i18n/server';
 import { t, type Locale } from '@/lib/i18n';
-import { getTaxConfig, totalTaxRate, calcTax, defaultTaxType, type TaxConfig } from '@/lib/tax';
+import { getTaxConfig, calcTax, gatedTaxConfig, type TaxConfig } from '@/lib/tax';
 import { resolveTaxProvince } from '@/lib/property-tax';
 import {
   todayInTimezone,
@@ -95,10 +95,13 @@ export async function previewBatchInvoices(): Promise<BatchPreviewResult> {
     }),
     prisma.business.findUnique({
       where: { id: businessId },
-      select: { regionCode: true, taxRegion: true },
+      select: { regionCode: true, taxRegion: true, gstHstRegistered: true },
     }),
   ]);
 
+  // 2026-12-11: preview must show the same (zero) tax an unregistered
+  // business will actually be charged — see gatedTaxConfig.
+  const registered = business?.gstHstRegistered ?? false;
   return {
     rows: buildBatchPreview(
       jobs.map((j) => ({
@@ -107,7 +110,7 @@ export async function previewBatchInvoices(): Promise<BatchPreviewResult> {
         price: centsToDollars(j.priceCents),
         customerName: j.customer.name,
         date: toISODateLocal(j.date),
-        taxes: taxConfigForJob(business, j.property?.province, j.customer.province).taxes,
+        taxes: gatedTaxConfig(registered, taxConfigForJob(business, j.property?.province, j.customer.province)).taxes,
       }))
     ),
   };
@@ -151,11 +154,15 @@ export async function confirmBatchInvoices(
 
   const business = await prisma.business.findUnique({
     where: { id: businessId },
-    select: { timezone: true, regionCode: true, taxRegion: true },
+    select: { timezone: true, regionCode: true, taxRegion: true, gstHstRegistered: true },
   });
   const invoiceDate = localMidnight(
     todayInTimezone(business?.timezone, business?.regionCode)
   );
+  // 2026-12-11: an unregistered business charges no tax (gatedTaxConfig).
+  // Before this, every batch invoice billed 13% HST regardless of
+  // registration — the same M2 hole the manual invoice path closed.
+  const registered = business?.gstHstRegistered ?? false;
 
   const numbers: string[] = [];
   const createdIds: string[] = [];
@@ -171,8 +178,9 @@ export async function confirmBatchInvoices(
       const subtotalCents = job.priceCents;
       const subtotal = centsToDollars(subtotalCents);
       const taxConfig = taxConfigForJob(business, job.property?.province, job.customer.province);
-      const taxRate = totalTaxRate(taxConfig);
-      const taxAmount = calcTax(subtotal, taxConfig).taxAmount;
+      const gated = gatedTaxConfig(registered, taxConfig);
+      const taxRate = gated.taxRate;
+      const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
       const total = round2(subtotal + taxAmount);
       const number = await nextDocumentNumber(tx, businessId, 'INVOICE');
 
@@ -185,9 +193,9 @@ export async function confirmBatchInvoices(
           taxRate,
           // 2026-11-06 deep test: without taxType the detail page cannot
           // split the stored rate into lines and renders one bogus line
-          // ("GST 14.975%") for a Quebec invoice. defaultTaxType derives
+          // ("GST 14.975%") for a Quebec invoice. gatedTaxConfig derives
           // it from the same config that produced the rate.
-          taxType: defaultTaxType(taxConfig),
+          taxType: gated.taxType,
           taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
           totalCents: dollarsToCents(total) ?? BigInt(0),
           status: 'UNPAID',
@@ -267,16 +275,19 @@ export async function createMilestoneInvoice(
 
   const business = await prisma.business.findUnique({
     where: { id: businessId },
-    select: { timezone: true, regionCode: true, taxRegion: true },
+    select: { timezone: true, regionCode: true, taxRegion: true, gstHstRegistered: true },
   });
   // Slice 2: a milestone invoice taxes where the job's service property is,
   // falling back to the customer's province, then the business region.
+  // 2026-12-11: gated on registration, like the batch path above — an
+  // unregistered business charges no tax.
   const taxConfig = taxConfigForJob(business, job.property?.province, job.customer.province);
-  const taxRate = totalTaxRate(taxConfig);
+  const gated = gatedTaxConfig(business?.gstHstRegistered ?? false, taxConfig);
+  const taxRate = gated.taxRate;
 
   const subtotal = round2(amount);
   // Per-line tax through the shared engine (see confirmBatchInvoices).
-  const taxAmount = calcTax(subtotal, taxConfig).taxAmount;
+  const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
   const total = round2(subtotal + taxAmount);
   const invoiceDate = localMidnight(
     todayInTimezone(business?.timezone, business?.regionCode)
@@ -294,7 +305,7 @@ export async function createMilestoneInvoice(
         taxRate,
         // 2026-11-06 deep test: store the tax type so the detail page can
         // split the rate into lines (see confirmBatchInvoices).
-        taxType: defaultTaxType(taxConfig),
+        taxType: gated.taxType,
         taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
         totalCents: dollarsToCents(total) ?? BigInt(0),
         status: 'UNPAID',
