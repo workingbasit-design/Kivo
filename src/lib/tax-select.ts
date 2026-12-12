@@ -5,9 +5,12 @@
  */
 import {
   CA_PROVINCES,
+  gatedTaxConfig,
   getTaxConfig,
+  splitStoredTax,
   totalTaxRate,
   type TaxConfig,
+  type TaxLine,
 } from './tax.ts';
 import { t, type Locale } from './i18n/index.ts';
 
@@ -158,4 +161,102 @@ export function selectionFromStored(
         Math.abs(s.taxRate - taxRate) < 0.001
     ) ?? null
   );
+}
+
+/** The no-tax selection an unregistered business always stays on. */
+export function noTaxSelection(locale: Locale = 'en'): TaxSelection {
+  return {
+    id: 'NONE',
+    taxType: 'GST',
+    taxRate: 0,
+    label: t(locale, 't10money.taxNoTax'),
+  };
+}
+
+/**
+ * Selection a customer/property pick should apply in the quote/invoice
+ * builders. An unregistered business must stay on NO_TAX whatever the
+ * customer's province is — before this gate the pick set the preview to
+ * the province rate under the "no tax is added" note while the server
+ * stored flat (2026-12-12 architect leg A, defect 3). Registered: the
+ * province selection, or null (leave the current selection untouched)
+ * when the province is missing/unknown.
+ */
+export function taxSelectionForProvincePick(
+  registered: boolean,
+  province: string | null | undefined,
+  locale: Locale = 'en'
+): TaxSelection | null {
+  if (!registered) return noTaxSelection(locale);
+  return selectionForProvince(province, locale);
+}
+
+/**
+ * Tax for an automatically derived quote (copilot): gated on GST/HST
+ * registration, with the selection to persist. Unregistered: no tax
+ * lines and a null selection, exactly like createQuote stores — before
+ * this gate the copilot taxed unregistered businesses and stored no
+ * selection, so the total hid tax with no explaining line and a QC
+ * quote displayed wrong HST lines (2026-12-12 architect, defect 1).
+ */
+export function derivedQuoteTax(
+  registered: boolean,
+  taxConfig: TaxConfig
+): {
+  taxes: TaxLine[];
+  selection: { taxType: string; taxRate: number } | null;
+} {
+  const gated = gatedTaxConfig(registered, taxConfig);
+  return {
+    taxes: gated.taxes,
+    selection: registered
+      ? { taxType: gated.taxType, taxRate: gated.taxRate }
+      : null,
+  };
+}
+
+/**
+ * Resolve a quote's tax lines + persisted selection from what the form
+ * posted, what the quote already stores, and current registration.
+ * - Unregistered with a stored positive selection (created while
+ *   registered, since deregistered): the STORED selection wins, even
+ *   when the form posts nothing (the editor hides its tax fields while
+ *   unregistered) or posts something else — an items edit must never
+ *   rewrite a QC GST+QST quote to the business region's HST
+ *   (2026-12-12 architect, defect 2).
+ * - Unregistered without stored tax: no tax, null selection (M2).
+ * - Registered: a valid posted selection wins, then the stored one,
+ *   then the business-region default.
+ */
+export function resolveQuoteTaxSelection(args: {
+  registered: boolean;
+  posted: { taxType: string; taxRate: number } | null;
+  stored: { taxType: string; taxRate: number } | null;
+  taxConfig: TaxConfig;
+}): {
+  taxes: TaxLine[];
+  selection: { taxType: string; taxRate: number } | null;
+} {
+  const { registered, posted, stored, taxConfig } = args;
+  if (!registered) {
+    if (stored && stored.taxRate > 0) {
+      return {
+        taxes: splitStoredTax(stored.taxType, stored.taxRate),
+        selection: stored,
+      };
+    }
+    return { taxes: [], selection: null };
+  }
+  const selection = posted ?? stored;
+  if (selection) {
+    return {
+      taxes: splitStoredTax(selection.taxType, selection.taxRate),
+      selection,
+    };
+  }
+  const fallback = defaultTaxSelection(taxConfig);
+  return {
+    taxes: taxConfig.taxes,
+    selection: { taxType: fallback.taxType, taxRate: fallback.taxRate },
+  };
 }

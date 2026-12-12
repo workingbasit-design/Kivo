@@ -61,8 +61,30 @@ export async function getActiveShareToken(
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
     },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, token: true, expiresAt: true, createdAt: true },
+    // NEVER select `token`: the column holds the SHA-256 hash, and
+    // returning it let the UI present the hash as a copyable URL that
+    // opened "expired or invalid" after reload (2026-12-12 architect
+    // defect 4). The raw token exists only in issueShareToken's return.
+    select: { id: true, expiresAt: true, createdAt: true },
   });
+}
+
+/**
+ * UI state for an existing share link. The raw token is unrecoverable
+ * by design (hash at rest), so `token` is always null here: the UI
+ * shows that an active link exists and offers Regenerate for a
+ * copyable URL, mirroring PortalLinkManager. Any `token` field on the
+ * record (the stored hash) is deliberately ignored.
+ */
+export function shareLinkStateFromRecord(
+  rec: { id: string; expiresAt: Date | null } | null
+): { id: string; token: null; expiresAt: string | null } | null {
+  if (!rec) return null;
+  return {
+    id: rec.id,
+    token: null,
+    expiresAt: rec.expiresAt ? rec.expiresAt.toISOString().slice(0, 10) : null,
+  };
 }
 
 /**
@@ -140,7 +162,7 @@ export async function setShareTokenExpiry(
   return prisma.shareToken.update({
     where: { id: tokenId, businessId },
     data: { expiresAt },
-    select: { id: true, token: true, expiresAt: true, createdAt: true },
+    select: { id: true, expiresAt: true, createdAt: true },
   });
 }
 

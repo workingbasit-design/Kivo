@@ -6,7 +6,7 @@ import { Clock, MapPin, Phone, User, ChevronRight } from '@/components/icons';
 import { t, type Locale } from '@/lib/i18n';
 import { StatusBadge, type StatusBadgeTone } from '@/components/kit';
 import { formatMoney } from '@/lib/money';
-import { hasJobTime, formatJobTime, cn, statusLabel } from '@/lib/utils';
+import { hasJobTime, formatJobTime, statusLabel } from '@/lib/utils';
 import { jobStatusLabel } from '@/lib/job-status';
 import { updateJobStatus, assignJobTechnician } from '@/app/actions/dispatch';
 
@@ -20,6 +20,7 @@ export interface DispatchJob {
   technician: string | null;
   assignedToId: string | null;
   assignedToName: string | null;
+  crewName: string | null;
   customerName: string;
   customerPhone: string | null;
   customerId: string;
@@ -133,6 +134,11 @@ export default function DispatchBoardClient({
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold text-sm text-ink truncate">{job.title}</p>
                         <p className="text-xs text-ink-2 truncate mt-0.5">{job.customerName}</p>
+                        {job.crewName && (
+                          <p className="text-xs text-ink-2 truncate mt-0.5">
+                            {t(locale, 'crews.jobCrew')}: {job.crewName}
+                          </p>
+                        )}
                       </div>
                       <p className="text-sm font-bold tabular-nums text-ink whitespace-nowrap">
                         {formatMoney(job.price, currency)}

@@ -379,6 +379,11 @@ export default async function QuoteDetailPage({
           quoteId={quote.id}
           locale={locale}
           gstHstRegistered={quote.business.gstHstRegistered}
+          taxApplies={quoteTaxApplies(
+            quote.business.gstHstRegistered,
+            quote.taxType,
+            quote.taxRate
+          )}
           initialTax={editorTax}
           initial={{
             items: quote.lineItems.map((item) => ({
@@ -463,7 +468,11 @@ export default async function QuoteDetailPage({
         />
       </Card>
 
-      {quote.business.gstHstRegistered && (
+      {quoteTaxApplies(
+        quote.business.gstHstRegistered,
+        quote.taxType,
+        quote.taxRate
+      ) && (
         <p className="text-[11px] text-ink-2">
           {displayTaxLabel} is included in this quote
           {quote.taxType == null && (
@@ -501,15 +510,6 @@ async function SignatureRequestsCard({
     },
   });
   if (requests.length === 0) return null;
-
-  const STATUS_LABELS: Record<string, string> = {
-    sent: L('esign.statusSent'),
-    viewed: L('esign.statusViewed'),
-    signed: L('esign.statusSigned'),
-    declined: L('esign.statusDeclined'),
-    expired: L('esign.statusExpired'),
-    revoked: L('esign.statusRevoked'),
-  };
 
   return (
     <Card className="p-6 space-y-4">

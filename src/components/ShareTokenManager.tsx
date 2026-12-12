@@ -9,7 +9,9 @@ import type { ActionResult } from '@/app/actions/invoices';
 
 type ShareState = {
   id: string;
-  token: string;
+  // Null for an existing link (only its hash is stored); a raw token
+  // only ever arrives from the regenerate action result.
+  token: string | null;
   expiresAt: string | null;
 } | null;
 
@@ -132,14 +134,23 @@ export default function ShareTokenManager({
         </div>
       )}
 
-      {url ? (
+      {url || tokenId ? (
         <>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 text-xs bg-surface-2 border border-line rounded-xl px-3 py-2.5 break-all select-all text-ink">
-              {url}
-            </code>
-            <CopyButton text={url} />
-          </div>
+          {url ? (
+            <div className="flex items-center gap-2">
+              <code className="flex-1 text-xs bg-surface-2 border border-line rounded-xl px-3 py-2.5 break-all select-all text-ink">
+                {url}
+              </code>
+              <CopyButton text={url} />
+            </div>
+          ) : (
+            /* Active link exists but its raw URL cannot be shown again
+               (hash at rest) — never present the stored hash as a
+               copyable link (2026-12-12 architect defect 4). */
+            <p className="text-xs text-ink-2 bg-surface-2 border border-line rounded-xl px-3 py-2.5">
+              {S('activeHidden')}
+            </p>
+          )}
 
           <form action={expiryFormAction} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="tokenId" value={tokenId ?? ''} />

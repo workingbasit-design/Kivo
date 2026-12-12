@@ -47,7 +47,8 @@ export default function QuoteItemsEditor({
   locale,
   initial,
   initialTax,
-  gstHstRegistered = true,
+  gstHstRegistered = false,
+  taxApplies = false,
 }: {
   quoteId: string;
   locale: Locale;
@@ -60,6 +61,14 @@ export default function QuoteItemsEditor({
   initialTax: TaxSelection;
   /** M2: an unregistered business charges no tax — no control to show. */
   gstHstRegistered?: boolean;
+  /**
+   * The quote's total already includes stored tax (quoteTaxApplies):
+   * post the stored selection back even while currently unregistered,
+   * so an items edit preserves it instead of reverting to the business
+   * region rate (2026-12-12 architect defect 2). The TaxSelect itself
+   * still only shows while registered.
+   */
+  taxApplies?: boolean;
 }) {
   const [state, formAction, isPending] = useActionState<ActionResult, FormData>(
     updateQuoteItems,
@@ -81,7 +90,7 @@ export default function QuoteItemsEditor({
       ) : (
         <form action={formAction} className="space-y-4">
           <input type="hidden" name="id" value={quoteId} />
-          {gstHstRegistered && (
+          {(gstHstRegistered || taxApplies) && (
             <>
               <input type="hidden" name="taxType" value={taxSel.taxType} />
               <input type="hidden" name="taxRate" value={taxSel.taxRate} />

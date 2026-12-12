@@ -16,7 +16,7 @@ import {
   Textarea,
 } from '@/components/kit';
 import { TaxSelect, defaultTaxSelection, type TaxSelection } from '../../_components/TaxSelect';
-import { taxSelections } from '@/lib/tax-select';
+import { taxSelectionForProvincePick } from '@/lib/tax-select';
 import { toISODateLocal } from '@/lib/utils';
 
 /**
@@ -127,7 +127,7 @@ export default function InvoiceForm({
   // only claims a basis while one holds.
   type TaxBasis = { kind: 'property' | 'customer'; province: string } | null;
   const [taxBasis, setTaxBasis] = useState<TaxBasis>(
-    jobContext?.property?.province
+    gstHstRegistered && jobContext?.property?.province
       ? { kind: 'property', province: jobContext.property.province }
       : null
   );
@@ -160,13 +160,14 @@ export default function InvoiceForm({
     if (value === jobContext?.customerId && jobContext?.property) {
       setPropertyValue(jobContext.property.id);
       const province = jobContext.property.province;
-      if (province) {
-        const sel = taxSelections(locale).find((s) => s.id === province.toUpperCase());
-        if (sel) setTaxSel(sel);
-        setTaxBasis({ kind: 'property', province });
-      } else {
-        setTaxBasis(null);
-      }
+      // Unregistered stays NO_TAX on every pick (2026-12-12 defect 3).
+      const sel = taxSelectionForProvincePick(gstHstRegistered, province, locale);
+      if (sel) setTaxSel(sel);
+      setTaxBasis(
+        gstHstRegistered && province && sel && sel.id !== 'NONE'
+          ? { kind: 'property', province }
+          : null
+      );
     } else {
       setPropertyValue('');
       // No property picked yet: the customer's own province is the place
@@ -174,19 +175,17 @@ export default function InvoiceForm({
       // a customer with no province leaves the selection untouched.
       const custProvince =
         customers.find((c) => c.id === value)?.province ?? null;
-      if (custProvince) {
-        const sel = taxSelections(locale).find(
-          (s) => s.id === custProvince.toUpperCase()
-        );
-        if (sel) {
-          setTaxSel(sel);
-          setTaxBasis({ kind: 'customer', province: custProvince });
-        } else {
-          setTaxBasis(null);
-        }
-      } else {
-        setTaxBasis(null);
-      }
+      const sel = taxSelectionForProvincePick(
+        gstHstRegistered,
+        custProvince,
+        locale
+      );
+      if (sel) setTaxSel(sel);
+      setTaxBasis(
+        gstHstRegistered && custProvince && sel && sel.id !== 'NONE'
+          ? { kind: 'customer', province: custProvince }
+          : null
+      );
     }
   };
   const effectiveProperties = liveProperties.filter((p) => p.customerId === customerId);
@@ -202,11 +201,17 @@ export default function InvoiceForm({
     }
     const prop = effectiveProperties.find((p) => p.id === value);
     if (prop?.province) {
-      const sel = taxSelections(locale).find((s) => s.id === prop.province!.toUpperCase());
-      if (sel) {
-        setTaxSel(sel);
-        setTaxBasis({ kind: 'property', province: prop.province });
-      }
+      const sel = taxSelectionForProvincePick(
+        gstHstRegistered,
+        prop.province,
+        locale
+      );
+      if (sel) setTaxSel(sel);
+      setTaxBasis(
+        gstHstRegistered && sel && sel.id !== 'NONE'
+          ? { kind: 'property', province: prop.province }
+          : null
+      );
     }
   };
   // The province driving the hint: the live pick when available, else the

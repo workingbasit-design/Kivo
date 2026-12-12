@@ -12,7 +12,7 @@ import { prisma } from '@/lib/prisma';
 import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
 import { emitWebhookEvent } from '@/lib/webhooks';
 import { invoiceSchema } from '@/lib/validations';
-import { calcTax, splitStoredTax } from '@/lib/tax';
+import { calcTax, gateCallerTax, splitStoredTax } from '@/lib/tax';
 import { dollarsToCents, centsToDollars } from '@/lib/money';
 import { invoiceDueAt } from '@/lib/invoice-paid';
 import { parseDateInputInTimezone } from '@/lib/utils';
@@ -121,21 +121,28 @@ export async function POST(req: Request) {
   const subtotal = round2(
     d.items ? d.items.reduce((s, i) => s + i.qty * i.rate, 0) : (d.subtotal ?? 0)
   );
-  // Server-side money math via the shared tax engine - the single source of
-  // truth, identical to the app's createInvoice path (per-line rounding).
-  const taxAmount = calcTax(subtotal, {
-    taxes: splitStoredTax(taxType, d.taxRate),
-  }).taxAmount;
-  const total = round2(subtotal + taxAmount);
-
   // Date-only value in the business timezone (same fix as the app's
   // createInvoice path): server-local midnight misplaces the date in
   // every tz-aware query and on the detail page. Looked up BEFORE the
   // transaction (connection_limit=1 deadlock rule, lib/prisma.ts).
   const apiBusiness = await prisma.business.findUnique({
     where: { id: auth.key.businessId },
-    select: { timezone: true },
+    select: { timezone: true, gstHstRegistered: true },
   });
+  // M2 gate (2026-12-12 architect defect 6): an unregistered business
+  // charges no tax whatever taxRate/taxType the API caller posts —
+  // same rule createInvoice enforces in the app path.
+  const gatedTax = gateCallerTax(
+    apiBusiness?.gstHstRegistered ?? false,
+    taxType,
+    d.taxRate
+  );
+  // Server-side money math via the shared tax engine - the single source of
+  // truth, identical to the app's createInvoice path (per-line rounding).
+  const taxAmount = calcTax(subtotal, {
+    taxes: splitStoredTax(gatedTax.taxType, gatedTax.taxRate),
+  }).taxAmount;
+  const total = round2(subtotal + taxAmount);
   const apiTz = apiBusiness?.timezone ?? 'America/Toronto';
   const apiDateValue = parseDateInputInTimezone(d.date, apiTz);
 
@@ -150,8 +157,8 @@ export async function POST(req: Request) {
         date: apiDateValue,
         dueAt: invoiceDueAt(apiDateValue, apiTz),
         subtotalCents: dollarsToCents(subtotal) ?? BigInt(0),
-        taxRate: d.taxRate,
-        taxType,
+        taxRate: gatedTax.taxRate,
+        taxType: gatedTax.taxType,
         taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
         totalCents: dollarsToCents(total) ?? BigInt(0),
         status: 'UNPAID',

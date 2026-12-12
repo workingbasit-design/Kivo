@@ -82,6 +82,7 @@ export default async function JobDetailPage({
     include: {
       customer: true,
       assignedTo: { select: { id: true, name: true } },
+      crew: { select: { id: true, name: true, businessId: true } },
       jobAssignments: { select: { userId: true } },
       property: { select: { id: true, label: true, address: true, province: true } },
       service: {
@@ -310,6 +311,13 @@ export default async function JobDetailPage({
         }
       : job.technician?.trim()
         ? { id: '', name: job.technician.trim(), initials: initialsOf(job.technician) }
+        : null,
+    // Crew assigned via JobForm was stored but never shown on the
+    // detail page (2026-12-12 architect leg C). Tenant-checked: a crew
+    // from another business never renders.
+    crew:
+      job.crew && job.crew.businessId === businessId
+        ? { id: job.crew.id, name: job.crew.name }
         : null,
     members: members.map((m) => ({
       id: m.user.id,

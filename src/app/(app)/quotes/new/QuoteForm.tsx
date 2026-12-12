@@ -9,7 +9,7 @@ import LineItemsEditor from '@/components/LineItemsEditor';
 import MorphSelect from '@/components/MorphSelect';
 import { Button, Card, DateField, Input, Select } from '@/components/kit';
 import { TaxSelect, defaultTaxSelection, type TaxSelection } from '../../_components/TaxSelect';
-import { taxSelections } from '@/lib/tax-select';
+import { taxSelectionForProvincePick } from '@/lib/tax-select';
 import { formatMoney } from '@/lib/money';
 import { calcTax, splitStoredTax, type TaxConfig } from '@/lib/tax';
 import type { Locale } from '@/lib/i18n';
@@ -105,19 +105,20 @@ export default function QuoteForm({
     setCustomerId(value);
     const custProvince =
       customers.find((c) => c.id === value)?.province ?? null;
-    if (custProvince) {
-      const sel = taxSelections(locale).find(
-        (s) => s.id === custProvince.toUpperCase()
-      );
-      if (sel) {
-        setTaxSel(sel);
-        setTaxBasis({ kind: 'customer', province: custProvince });
-      } else {
-        setTaxBasis(null);
-      }
-    } else {
-      setTaxBasis(null);
-    }
+    // Unregistered: the pick must keep NO_TAX — the preview showed the
+    // province rate under the "no tax is added" note while the server
+    // stored flat (2026-12-12 architect defect 3).
+    const sel = taxSelectionForProvincePick(
+      gstHstRegistered,
+      custProvince,
+      locale
+    );
+    if (sel) setTaxSel(sel);
+    setTaxBasis(
+      gstHstRegistered && custProvince && sel && sel.id !== 'NONE'
+        ? { kind: 'customer', province: custProvince }
+        : null
+    );
   };
 
   // createQuote redirects to the new quote page on success; toast on failure only.

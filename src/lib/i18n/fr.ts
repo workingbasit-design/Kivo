@@ -280,6 +280,7 @@ const fr: Dictionary = {
     yesRevoke: 'Oui, révoquer',
     creating: 'Création…',
     createLink: 'Créer un lien de partage',
+    activeHidden: "Un lien de partage est actif. Pour des raisons de sécurité, le lien complet n'est affiché qu'à sa création et ne peut pas être copié de nouveau ici. Régénérez-le pour obtenir un nouveau lien à copier. L'ancien lien cessera de fonctionner.",
   },
   customers: {
     title: 'Clients',

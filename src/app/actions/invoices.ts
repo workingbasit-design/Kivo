@@ -30,6 +30,7 @@ import {
 } from '@/lib/tax';
 import {
   getActiveShareToken,
+  shareLinkStateFromRecord,
   issueShareToken,
   revokeShareTokens,
   setShareTokenExpiry,
@@ -935,7 +936,9 @@ export async function recordPayment(
 
 export type ShareLinkState = {
   id: string;
-  token: string;
+  // Always null for an existing link: only the hash is stored, so the
+  // raw URL is shown once at create/regenerate time (defect 4 fix).
+  token: string | null;
   expiresAt: string | null; // YYYY-MM-DD or null
 } | null;
 
@@ -957,12 +960,7 @@ export async function getInvoiceShareState(
 ): Promise<ShareLinkState> {
   const { businessId } = await requireAuth();
   const rec = await getActiveShareToken(businessId, 'INVOICE', { invoiceId });
-  if (!rec) return null;
-  return {
-    id: rec.id,
-    token: rec.token,
-    expiresAt: rec.expiresAt ? rec.expiresAt.toISOString().slice(0, 10) : null,
-  };
+  return shareLinkStateFromRecord(rec);
 }
 
 /**

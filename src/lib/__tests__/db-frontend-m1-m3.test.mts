@@ -87,9 +87,14 @@ describe('M2 - tax only when registered to collect it', () => {
   it('quote creation returns no tax lines when not registered', () => {
     const code = readCode('src/app/actions/quotes.ts');
     assert.match(code, /registered: boolean/);
-    // m37: quoteTaxesFromForm now also returns the selection to persist,
-    // so the no-tax branch returns empty lines AND a null selection.
-    assert.match(code, /if \(!registered\) return \{ taxes: \[\], selection: null \};/);
+    // m37 + 2026-12-12 defect 2: the gate lives in
+    // resolveQuoteTaxSelection (tax-select.ts) — unregistered with no
+    // stored tax returns empty lines AND a null selection, while a
+    // stored selection survives deregistration on an items edit.
+    assert.match(code, /resolveQuoteTaxSelection\(\{/);
+    const helper = readCode('src/lib/tax-select.ts');
+    assert.match(helper, /if \(!registered\) \{/);
+    assert.match(helper, /return \{ taxes: \[\], selection: null \};/);
     assert.match(code, /gstHstRegistered: true/, 'the flag must be selected');
   });
 

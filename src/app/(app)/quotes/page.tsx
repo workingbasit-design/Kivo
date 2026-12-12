@@ -6,7 +6,6 @@ import { prisma } from '@/lib/prisma';
 import { LIST_MAX_SIZE } from '@/lib/list-page';
 import { getLocale } from '@/lib/i18n/server';
 import { t, type Locale } from '@/lib/i18n';
-import { getActiveShareToken } from '@/lib/share';
 import { QUOTE_STATUSES } from '@/lib/validations';
 import { centsToDollars } from '@/lib/money';
 import { isQuoteExpired } from '@/lib/quote-expiry';
@@ -131,15 +130,15 @@ export default async function QuotesPage({
     customer: { name: q.customer.name, phone: q.customer.phone },
   }));
 
-  // Resolve each follow-up quote's public review-and-approve link (/q/[token])
-  // when a usable share token exists; otherwise fall back to the detail page.
+  // Follow-up links go to the detail page: only the share token's hash
+  // is stored, so no usable /q/[token] URL can be reconstructed here —
+  // the old code linked the hash itself, a dead "expired or invalid"
+  // link (2026-12-12 architect defect 4). The detail page offers
+  // Regenerate for a copyable link.
   const followupLinks: Record<string, string> = {};
-  await Promise.all(
-    staleRows.map(async (q) => {
-      const rec = await getActiveShareToken(businessId, 'QUOTE', { quoteId: q.id });
-      followupLinks[q.id] = rec ? `/q/${rec.token}` : `/quotes/${q.id}`;
-    })
-  );
+  for (const q of staleRows) {
+    followupLinks[q.id] = `/quotes/${q.id}`;
+  }
 
   // Export columns are static per locale; rows are computed client-side from
   // the currently filtered list.

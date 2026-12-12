@@ -9,7 +9,6 @@ import {
   type DetailSection,
 } from '@/components/patterns';
 import { Avatar, BottomSheet, Card, LineItems, MarginBar, ProgressSteps, StatusBadge, type ProgressStep, type StatusBadgeProps } from '@/components/kit';
-import type { IconComponent } from '@/components/icons';
 import TradeIcon from '@/components/TradeIcon';
 import {
   Clock,
@@ -70,6 +69,7 @@ export interface JobDetailVm {
     jobsCount: number;
   };
   tech: { id: string; name: string; initials: string } | null;
+  crew: { id: string; name: string } | null;
   members: { id: string; name: string; initials: string }[];
   /** Pipeline stage index (NEW=0 … PAID=4); -1 when CANCELLED. */
   progressStage: number;
@@ -491,6 +491,14 @@ export default function JobDetailClient({ vm }: { vm: JobDetailVm }) {
     bare: true,
     content: (
       <>
+        {vm.crew && (
+          <Card className="px-3.5 py-3 mb-5">
+            <p className="m-0 text-[15px] text-ink">
+              <span className="font-bold">{t(locale, 'crews.jobCrew')}: </span>
+              {vm.crew.name}
+            </p>
+          </Card>
+        )}
         {assignCard}
         <SubCard title={t(locale, 'jobs.progress')}>
           <ProgressSteps steps={steps} />

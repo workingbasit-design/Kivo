@@ -55,6 +55,7 @@ export default async function DispatchPage({
     include: {
       customer: { select: { id: true, name: true, phone: true } },
       assignedTo: { select: { id: true, name: true } },
+      crew: { select: { id: true, name: true, businessId: true } },
     },
     orderBy: [{ time: 'asc' }, { createdAt: 'asc' }],
     take: LIST_MAX_SIZE,
@@ -79,6 +80,8 @@ export default async function DispatchPage({
     technician: j.technician,
     assignedToId: j.assignedToId,
     assignedToName: j.assignedTo?.name ?? null,
+    crewName:
+      j.crew && j.crew.businessId === businessId ? j.crew.name : null,
     customerName: j.customer.name,
     customerPhone: j.customer.phone,
     customerId: j.customer.id,

@@ -12,17 +12,18 @@ import { quoteSchema, QUOTE_STATUSES } from '@/lib/validations';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { dollarsToCents, centsToDollars, formatCents } from '@/lib/money';
 import { nextDocumentNumber } from '@/lib/numbering';
-import { getTaxConfig, splitStoredTax, type TaxConfig, type TaxLine } from '@/lib/tax';
+import { getTaxConfig, type TaxConfig, type TaxLine } from '@/lib/tax';
 import {
-  defaultTaxSelection,
   parseStoredTaxSelection,
+  resolveQuoteTaxSelection,
 } from '@/lib/tax-select';
 import { QUOTE_TRANSITIONS } from '@/lib/quote-status';
 import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expiry';
-import { computeQuoteTotals, quoteTaxApplies, type DiscountType } from '@/lib/quote-totals';
+import { computeQuoteTotals, type DiscountType } from '@/lib/quote-totals';
 import { parseDepositAmount } from '@/lib/quote-deposit';
 import {
   getActiveShareToken,
+  shareLinkStateFromRecord,
   issueShareToken,
   revokeShareTokens,
   setShareTokenExpiry,
@@ -49,24 +50,22 @@ export type ActionResult = { error?: string; ok?: boolean; id?: string };
 function quoteTaxesFromForm(
   formData: FormData,
   taxConfig: TaxConfig,
-  registered: boolean
+  registered: boolean,
+  stored: { taxType: string; taxRate: number } | null = null
 ): { taxes: TaxLine[]; selection: { taxType: string; taxRate: number } | null } {
-  // M2: a business that is not registered to collect GST/HST quotes no tax,
-  // whatever the form posts. Enforced here rather than only in the builder
-  // so a stale tab or hand-crafted POST cannot add tax lines.
-  if (!registered) return { taxes: [], selection: null };
-  const parsed = parseStoredTaxSelection(
-    formData.get('taxType'),
-    formData.get('taxRate')
-  );
-  if (parsed) {
-    return { taxes: splitStoredTax(parsed.taxType, parsed.taxRate), selection: parsed };
-  }
-  const fallback = defaultTaxSelection(taxConfig);
-  return {
-    taxes: taxConfig.taxes,
-    selection: { taxType: fallback.taxType, taxRate: fallback.taxRate },
-  };
+  // M2 + stored-tax preservation live in resolveQuoteTaxSelection: an
+  // unregistered business quotes no tax whatever the form posts, EXCEPT
+  // a quote that already carries stored tax (created while registered)
+  // keeps that exact selection on an items edit — the editor posts no
+  // tax fields while unregistered, and falling back to the business
+  // region rewrote QC GST+QST quotes to Ontario HST (2026-12-12
+  // architect defect 2).
+  return resolveQuoteTaxSelection({
+    registered,
+    posted: parseStoredTaxSelection(formData.get('taxType'), formData.get('taxRate')),
+    stored,
+    taxConfig,
+  });
 }
 
 const lineItemSchema = z.object({
@@ -334,11 +333,8 @@ export async function updateQuoteItems(
   const { taxes: quoteTaxes, selection: taxSelection } = quoteTaxesFromForm(
     formData,
     taxConfig,
-    quoteTaxApplies(
-      business?.gstHstRegistered ?? false,
-      quote.taxType,
-      quote.taxRate
-    )
+    business?.gstHstRegistered ?? false,
+    parseStoredTaxSelection(quote.taxType, quote.taxRate)
   );
   const totals = computeQuoteTotals(
     items.map((i) => ({ qty: i.qty, unitPrice: i.rate })),
@@ -1085,7 +1081,9 @@ export async function deleteQuoteAddon(
 
 export type ShareLinkState = {
   id: string;
-  token: string;
+  // Always null for an existing link: only the hash is stored, so the
+  // raw URL is shown once at create/regenerate time (defect 4 fix).
+  token: string | null;
   expiresAt: string | null; // YYYY-MM-DD or null
 } | null;
 
@@ -1107,12 +1105,7 @@ export async function getQuoteShareState(
 ): Promise<ShareLinkState> {
   const { businessId } = await requireAuth();
   const rec = await getActiveShareToken(businessId, 'QUOTE', { quoteId });
-  if (!rec) return null;
-  return {
-    id: rec.id,
-    token: rec.token,
-    expiresAt: rec.expiresAt ? rec.expiresAt.toISOString().slice(0, 10) : null,
-  };
+  return shareLinkStateFromRecord(rec);
 }
 
 /**

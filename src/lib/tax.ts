@@ -230,6 +230,21 @@ export function gatedTaxConfig(
 }
 
 /**
+ * M2 gate for caller-supplied tax (API v1 invoice create): an
+ * unregistered business charges no tax whatever rate/type the caller
+ * posts — forced to GST 0%, the same convention createInvoice uses
+ * (actions/invoices.ts). Registered businesses keep the caller's pair.
+ */
+export function gateCallerTax(
+  registered: boolean,
+  taxType: string,
+  taxRate: number
+): { taxType: string; taxRate: number } {
+  if (!registered) return { taxType: 'GST', taxRate: 0 };
+  return { taxType, taxRate };
+}
+
+/**
  * Split a stored invoice tax (taxType + total rate) back into its
  * component lines for display.
  *

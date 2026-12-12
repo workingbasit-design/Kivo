@@ -9,9 +9,9 @@ import { runCopilot, type JobDraft, type CustomerDraft, type QuoteDraft, type Co
 import { tryAnthropicReply } from '@/lib/copilot/anthropic';
 import { buildConfirmReply } from '@/lib/copilot/confirm-reply';
 import { findCustomerNameCandidates, exactNameMatch } from '@/lib/copilot/match-customer';
-import { formatDateShort } from '@/lib/utils';
 import { formatMoney, centsToDollars, dollarsToCents } from '@/lib/money';
 import { getTaxConfig } from '@/lib/tax';
+import { derivedQuoteTax } from '@/lib/tax-select';
 import { resolveTaxProvince } from '@/lib/property-tax';
 import { computeQuoteTotals } from '@/lib/quote-totals';
 import { nextDocumentNumber } from '@/lib/numbering';
@@ -704,7 +704,7 @@ async function runQuoteConfirm(
   // the business's Ontario HST.
   const business = await prisma.business.findUnique({
     where: { id: businessId },
-    select: { regionCode: true, taxRegion: true },
+    select: { regionCode: true, taxRegion: true, gstHstRegistered: true },
   });
   const placeOfSupply = await prisma.customer.findFirst({
     where: { id: customer.id, businessId },
@@ -723,10 +723,18 @@ async function runQuoteConfirm(
     businessTaxRegion: business?.taxRegion,
   });
   const taxConfig = getTaxConfig(business?.regionCode, taxProvince);
+  // M2 gate (2026-12-12 architect defect 1): an unregistered business
+  // quotes no tax, and the selection is persisted like createQuote so
+  // the detail lines split the tax actually charged (QC GST+QST, not a
+  // backed-out business-region HST).
+  const { taxes: quoteTaxes, selection: taxSelection } = derivedQuoteTax(
+    business?.gstHstRegistered ?? false,
+    taxConfig
+  );
   const totals = computeQuoteTotals(
     [{ qty: 1, unitPrice: price }],
     { type: null, value: null },
-    taxConfig.taxes
+    quoteTaxes
   );
 
   // Idempotency DB fallback: an identical copilot quote created moments ago
@@ -771,6 +779,8 @@ async function runQuoteConfirm(
         status: 'DRAFT',
         customerId: customer.id,
         businessId,
+        taxType: taxSelection?.taxType ?? null,
+        taxRate: taxSelection?.taxRate ?? null,
       },
     });
     await tx.quoteLineItem.createMany({
@@ -813,7 +823,6 @@ async function runConfirm(
     return { ok: false, status: 400, error: t(fr ? 'fr' : 'en', 'copilot.errors.dateNotUnderstood') };
   }
 
-  const biz = await prisma.business.findUnique({ where: { id: businessId }, select: { currency: true } });
   const currency = 'CAD';
 
   // Find or create the customer (tenant-scoped)

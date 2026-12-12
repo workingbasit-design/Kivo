@@ -280,6 +280,7 @@ const en: Dict = {
     yesRevoke: 'Yes, revoke',
     creating: 'Creating…',
     createLink: 'Create share link',
+    activeHidden: 'A share link is active. For security, the full link is only shown when it is created, so it cannot be copied again here. Regenerate to get a new copyable link. The old link will stop working.',
   },
   customers: {
     title: 'Customers',
