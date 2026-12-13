@@ -12,6 +12,24 @@ import {
   buildExpenseReceiptPathname,
   isReceiptMime,
 } from '@/lib/expenses';
+import { parseDateInputInTimezone } from '@/lib/utils';
+
+/**
+ * Expense date ('YYYY-MM-DD') as midnight in the BUSINESS timezone.
+ * `new Date(d + 'T00:00:00')` is server-local (UTC on Vercel), which
+ * puts the expense on the previous calendar day in Toronto displays
+ * and report buckets (same class as the 2026-12-13 timesheet fix).
+ */
+async function spentAtInBusinessTz(
+  businessId: string,
+  dateStr: string
+): Promise<Date> {
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: { timezone: true },
+  });
+  return parseDateInputInTimezone(dateStr, business?.timezone);
+}
 
 export type ExpenseResult =
   | { ok: true }
@@ -104,7 +122,7 @@ export async function createExpense(fd: FormData): Promise<ExpenseResult> {
       description: parsed.data.description,
       amountCents: dollarsToCents(parsed.data.amount) ?? BigInt(0),
       category: parsed.data.category,
-      spentAt: new Date(parsed.data.spentAt + 'T00:00:00'),
+      spentAt: await spentAtInBusinessTz(businessId, parsed.data.spentAt),
       note: parsed.data.note,
       receiptUrl,
     },
@@ -175,7 +193,7 @@ export async function updateExpense(
       description: parsed.data.description,
       amountCents: dollarsToCents(parsed.data.amount) ?? BigInt(0),
       category: parsed.data.category,
-      spentAt: new Date(parsed.data.spentAt + 'T00:00:00'),
+      spentAt: await spentAtInBusinessTz(businessId, parsed.data.spentAt),
       note: parsed.data.note,
       receiptUrl,
     },

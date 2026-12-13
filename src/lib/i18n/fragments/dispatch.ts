@@ -23,7 +23,11 @@ const fragment = {
       routeFromShop: 'from shop',
       routeFromPrev: 'from previous stop',
       routeUnorderedTitle: 'No location',
-      routeUnorderedHint: 'Add an address to the job to include it in route order.',
+      // Tail jobs may HAVE an address that geocoding could not locate
+      // (2026-12-13): the hint must cover both cases, not claim the
+      // address is missing when it is sitting on the job.
+      routeUnorderedHint:
+        'These jobs have no address, or their address could not be located. Add a full street address to include them in route order.',
     },
     nav: {
       dispatch: 'Dispatch',
@@ -49,7 +53,8 @@ const fragment = {
       routeFromShop: 'depuis l’atelier',
       routeFromPrev: 'depuis l’arrêt précédent',
       routeUnorderedTitle: 'Sans emplacement',
-      routeUnorderedHint: 'Ajoutez une adresse au travail pour l’inclure dans l’ordre de tournée.',
+      routeUnorderedHint:
+        'Ces travaux n’ont pas d’adresse, ou leur adresse n’a pas pu être localisée. Ajoutez une adresse complète pour les inclure dans l’ordre de tournée.',
     },
     nav: {
       dispatch: 'Répartition',

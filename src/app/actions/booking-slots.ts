@@ -20,6 +20,7 @@ import {
   type SlotWithAvailability,
 } from '@/lib/reminders';
 import { botCheckFailed } from '@/lib/bot-check';
+import { bookingCustomerUpdate } from '@/lib/booking-customer';
 
 /**
  * Public booking availability for a booking page.
@@ -335,17 +336,17 @@ async function runBookingWithTime(
 
   const existingCustomer = await db.customer.findFirst({
     where: { businessId, OR: [{ phoneNorm }, { phone }] },
-    select: { id: true, phoneNorm: true },
+    select: { id: true, phoneNorm: true, address: true },
   });
 
+  // 2026-12-13 deep test: never overwrite the stored name/address of a
+  // phone-matched customer from this unauthenticated page (anyone who
+  // knows the phone could rename the record). Fill blanks only; the
+  // submitted name/address still land on the job + owner notification.
   const customer = existingCustomer
     ? await db.customer.update({
         where: { id: existingCustomer.id, businessId },
-        data: {
-          name,
-          address: address || undefined,
-          ...(existingCustomer.phoneNorm ? {} : { phoneNorm }),
-        },
+        data: bookingCustomerUpdate(existingCustomer, { address, phoneNorm }),
         select: { id: true },
       })
     : await db.customer.create({

@@ -35,6 +35,11 @@ export const prisma = {
       return row ? { count: row.count, resetAt: row.resetAt } : null;
     },
   },
+  // 2026-12-13: expense dates parse in the business timezone.
+  business: {
+    findUnique: async ({ where }) =>
+      where?.id === 'biz_1' ? { timezone: 'America/Toronto' } : null,
+  },
   jobExpense: {
     findFirst: async ({ where }) => {
       if (where?.id === 'exp_1' && where?.businessId === 'biz_1') {

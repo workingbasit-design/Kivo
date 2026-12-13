@@ -85,8 +85,11 @@ const fragment = {
       },
       new: {
         title: 'New quote',
+        // 2026-12-13 deep test: tax follows the CUSTOMER's province
+        // (QC customer = GST+QST even for an ON business), so the
+        // header must not promise the business region's tax label.
         subtitle:
-          'Line items in, total out. {taxLabel} ({province}) is added automatically from your region settings.',
+          "Line items in, total out. Tax is added automatically based on the customer's province.",
         // M2: shown instead when the business is not registered to collect
         // GST/HST, so the page does not promise a tax it will not add.
         subtitleNoTax: 'Line items in, total out. No tax is added, because your business is not registered to collect GST/HST.',
@@ -222,7 +225,7 @@ const fragment = {
       new: {
         title: 'Nouveau devis',
         subtitle:
-          'Articles entrés, total en sortie. {taxLabel} ({province}) est ajouté automatiquement selon vos paramètres régionaux.',
+          'Articles entrés, total en sortie. La taxe est ajoutée automatiquement selon la province du client.',
         subtitleNoTax: 'Postes en entrée, total en sortie. Aucune taxe n’est ajoutée, car votre entreprise n’est pas inscrite pour percevoir la TPS/TVH.',
       },
       sign: {

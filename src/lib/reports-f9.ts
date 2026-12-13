@@ -208,8 +208,40 @@ export function computeTaxByType(
 export interface JobProfitInput {
   id: string;
   title: string;
-  revenueCents: number; // non-voided invoices linked to the job
-  costCents: number; // job expenses (materials/travel/other)
+  // Non-voided invoices linked to the job, BEFORE tax (subtotal).
+  // 2026-12-13 deep test: this used to be the tax-inclusive total, so
+  // HST/GST/QST collected for the government counted as profit and the
+  // report disagreed with the job-detail costing card for the same job.
+  revenueCents: number;
+  // Full job cost: expenses + labour + subcontractor payouts (see
+  // jobCostCents) — the same cost definition as the costing card.
+  costCents: number;
+}
+
+/**
+ * Full cost of one job in integer cents, matching the job-detail
+ * costing card (src/lib/costing.ts summarizeJobCost): expenses +
+ * labour minutes at the business default hourly rate + subcontractor
+ * payouts. Labour is rounded to the nearest cent once, at the end.
+ * A missing/zero rate contributes no labour cost (same as the card).
+ */
+export function jobCostCents(input: {
+  expenseCents: number;
+  laborMinutes: number;
+  hourlyRateCents: number | null;
+  subcontractorCents: number;
+}): number {
+  const expenses = Math.max(0, Math.round(input.expenseCents) || 0);
+  const subs = Math.max(0, Math.round(input.subcontractorCents) || 0);
+  const rate =
+    typeof input.hourlyRateCents === 'number' &&
+    Number.isFinite(input.hourlyRateCents) &&
+    input.hourlyRateCents > 0
+      ? input.hourlyRateCents
+      : 0;
+  const minutes = Math.max(0, input.laborMinutes || 0);
+  const labor = Math.round((minutes / 60) * rate);
+  return expenses + subs + labor;
 }
 
 export interface JobProfit {

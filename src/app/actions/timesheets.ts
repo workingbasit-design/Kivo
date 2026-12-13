@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
+import { parseDateTimeInputInTimezone } from '@/lib/utils';
 
 export type TimesheetResult = { error?: string; ok?: boolean };
 
@@ -134,8 +135,15 @@ export async function createManualEntry(input: {
   });
   if (!member) return { error: 'Team member not found.' };
 
-  const start = new Date(parsed.data.clockIn);
-  const end = new Date(parsed.data.clockOut);
+  // datetime-local values are wall-clock in the BUSINESS timezone.
+  // `new Date(value)` parsed them as server-local (UTC on Vercel), so a
+  // typed 10:00 Toronto entry displayed back as 5:00 a.m. (2026-12-13).
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: { timezone: true },
+  });
+  const start = parseDateTimeInputInTimezone(parsed.data.clockIn, business?.timezone);
+  const end = parseDateTimeInputInTimezone(parsed.data.clockOut, business?.timezone);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return { error: 'Invalid date/time.' };
   }

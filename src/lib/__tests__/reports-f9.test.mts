@@ -17,6 +17,7 @@ import {
   computeRevenueByMonth,
   computeTaxByType,
   computeJobProfit,
+  jobCostCents,
   computeExpensesByCategory,
   computeLeadSources,
   monthKeyInTz,
@@ -146,6 +147,42 @@ test('job profit = revenue - costs, margin null on zero revenue, worst first', (
   assert.equal(out[1].marginPct, null);
   assert.equal(out[2].id, 'a');
   assert.equal(out[2].marginPct, 70);
+});
+
+// 2026-12-13 deep test: report cost must match the job-detail costing
+// card (expenses + labour at default rate + subcontractor payouts),
+// and revenue is the pre-tax subtotal, so tax never counts as profit.
+test('jobCostCents = expenses + labour + subcontractors, integer cents', () => {
+  // $40 expenses + 90 min at $60/hr ($90) + $25 subcontractor = $155.
+  assert.equal(
+    jobCostCents({
+      expenseCents: 4000,
+      laborMinutes: 90,
+      hourlyRateCents: 6000,
+      subcontractorCents: 2500,
+    }),
+    15500,
+  );
+  // No rate set: labour contributes 0, same as the costing card.
+  assert.equal(
+    jobCostCents({
+      expenseCents: 4000,
+      laborMinutes: 90,
+      hourlyRateCents: null,
+      subcontractorCents: 0,
+    }),
+    4000,
+  );
+  // Labour rounds to the nearest cent once: 10 min at $50/hr = $8.33.
+  assert.equal(
+    jobCostCents({
+      expenseCents: 0,
+      laborMinutes: 10,
+      hourlyRateCents: 5000,
+      subcontractorCents: 0,
+    }),
+    833,
+  );
 });
 
 // --- expenses ----------------------------------------------------------------

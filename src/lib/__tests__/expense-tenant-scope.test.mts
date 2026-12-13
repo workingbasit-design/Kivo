@@ -58,6 +58,11 @@ test('updateExpense scopes the update by businessId (no TenantScopeError)', asyn
   assert.equal(stub.updateCalls[0].where.id, 'exp_1');
   assert.equal(stub.updateCalls[0].data.description, 'Copper pipe');
   assert.equal(stub.updateCalls[0].data.category, 'MATERIALS');
+  // 2026-12-13: spentAt is midnight Toronto (EST, UTC-5), not UTC.
+  assert.equal(
+    stub.updateCalls[0].data.spentAt.toISOString(),
+    '2026-10-26T04:00:00.000Z'
+  );
 });
 
 test('top-level errors.* toast keys resolve in both locales', () => {

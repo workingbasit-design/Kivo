@@ -307,6 +307,41 @@ export function parseDateInputInTimezone(dateStr: string, timeZone?: string | nu
   return new Date(utcMidnight - tzOffsetMs(tz, utcMidnight));
 }
 
+/**
+ * Parse a `datetime-local` value ('YYYY-MM-DDTHH:MM', optional seconds)
+ * as wall-clock time in the given IANA timezone, returned as a UTC Date.
+ *
+ * 2026-12-13 deep test (end-user): manual timesheet entries used
+ * `new Date(value)`, which parses a naive datetime-local string as
+ * SERVER-local — UTC on Vercel — so a typed 10:00 Toronto entry stored
+ * 10:00Z and displayed back as 5:00 a.m. Durations were right, clock
+ * times were 5h early. Values that already carry an offset/Z are
+ * absolute instants and pass through `new Date` unchanged.
+ */
+export function parseDateTimeInputInTimezone(
+  value: string,
+  timeZone?: string | null
+): Date {
+  const tz = timeZone || 'America/Toronto';
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(
+    value.trim()
+  );
+  if (!m) return new Date(value);
+  const asUtc = Date.UTC(
+    Number(m[1]),
+    Number(m[2]) - 1,
+    Number(m[3]),
+    Number(m[4]),
+    Number(m[5]),
+    Number(m[6] ?? 0)
+  );
+  // Two-pass offset so DST transition days resolve with the offset in
+  // effect at the resulting instant, not at the naive guess.
+  let instant = asUtc - tzOffsetMs(tz, asUtc);
+  instant = asUtc - tzOffsetMs(tz, instant);
+  return new Date(instant);
+}
+
 /** "YYYY-MM-DD" in local time (safe for <input type="date"> and day comparisons) */
 export function toISODateLocal(d: Date): string {
   const year = d.getFullYear();

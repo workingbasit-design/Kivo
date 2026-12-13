@@ -6,7 +6,11 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isJobOverdue, toISODateInTimezone } from '../utils.ts';
+import {
+  isJobOverdue,
+  toISODateInTimezone,
+  parseDateTimeInputInTimezone,
+} from '../utils.ts';
 import { isJobLate } from '../job-status.ts';
 
 // 2026-10-14 23:30 Toronto (EDT, UTC-4) = 2026-10-15 03:30 UTC.
@@ -203,4 +207,48 @@ console.log(JSON.stringify({
   // The fix: an explicit timeZone renders identically on both hosts.
   assert.equal(utcHost.zoned, torontoHost.zoned);
   assert.equal(utcHost.zoned, '2026-11-26, 9:05:13 a.m.');
+});
+
+// 2026-12-13 deep test (end-user leg C): manual timesheet entries typed
+// as datetime-local were parsed as server-local (UTC on Vercel), so a
+// 10:00 Toronto entry displayed back as 5:00 a.m. Wall-clock parsing in
+// the business timezone must round-trip in every season.
+test('parseDateTimeInputInTimezone: Toronto winter (EST, UTC-5)', () => {
+  assert.equal(
+    parseDateTimeInputInTimezone('2026-12-13T10:00', 'America/Toronto').toISOString(),
+    '2026-12-13T15:00:00.000Z'
+  );
+  assert.equal(
+    parseDateTimeInputInTimezone('2026-12-13T13:00:30', 'America/Toronto').toISOString(),
+    '2026-12-13T18:00:30.000Z'
+  );
+});
+
+test('parseDateTimeInputInTimezone: Toronto summer (EDT, UTC-4) + Vancouver', () => {
+  assert.equal(
+    parseDateTimeInputInTimezone('2026-07-01T10:00', 'America/Toronto').toISOString(),
+    '2026-07-01T14:00:00.000Z'
+  );
+  // BC stays on daylight time year-round from 2026 (UTC-7 in December).
+  assert.equal(
+    parseDateTimeInputInTimezone('2026-12-13T10:00', 'America/Vancouver').toISOString(),
+    '2026-12-13T17:00:00.000Z'
+  );
+  // St. John's half-hour offset (NST, UTC-3:30).
+  assert.equal(
+    parseDateTimeInputInTimezone('2026-12-13T10:00', 'America/St_Johns').toISOString(),
+    '2026-12-13T13:30:00.000Z'
+  );
+});
+
+test('parseDateTimeInputInTimezone: offset-carrying values pass through', () => {
+  assert.equal(
+    parseDateTimeInputInTimezone('2026-12-13T10:00:00Z', 'America/Toronto').toISOString(),
+    '2026-12-13T10:00:00.000Z'
+  );
+  assert.ok(
+    Number.isNaN(
+      parseDateTimeInputInTimezone('not-a-date', 'America/Toronto').getTime()
+    )
+  );
 });

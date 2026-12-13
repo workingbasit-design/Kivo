@@ -8,11 +8,13 @@
  */
 import { prisma } from './prisma.ts';
 import { LIST_MAX_SIZE } from './list-page.ts';
+import { sumLaborMinutes } from './costing.ts';
 import {
   computeRevenueByMonth,
   computeAging,
   computeTaxByType,
   computeJobProfit,
+  jobCostCents,
   computeExpensesByCategory,
   computeLeadSources,
   type RevenueMonth,
@@ -124,24 +126,36 @@ export async function fetchF9Data(
     take: LIST_MAX_SIZE,
   });
 
-  // --- Job profitability: jobs in the year with linked invoices + expenses.
-  const jobs = await prisma.job.findMany({
-    where: {
-      businessId,
-      date: { gte: yearStart, lt: nextYearStart },
-      status: { not: 'CANCELLED' },
-    },
-    select: {
-      id: true,
-      title: true,
-      invoices: {
-        where: { voidedAt: null },
-        select: { totalCents: true },
+  // --- Job profitability: jobs in the year with linked invoices + costs.
+  // Revenue is the pre-tax subtotal and cost is expenses + labour +
+  // subcontractor payouts, matching the job-detail costing card
+  // (2026-12-13 deep test: tax-inclusive revenue + expenses-only cost
+  // made this report disagree with the card for the same job).
+  const [jobs, business] = await Promise.all([
+    prisma.job.findMany({
+      where: {
+        businessId,
+        date: { gte: yearStart, lt: nextYearStart },
+        status: { not: 'CANCELLED' },
       },
-      expenses: { select: { amountCents: true } },
-    },
-    take: 200,
-  });
+      select: {
+        id: true,
+        title: true,
+        invoices: {
+          where: { voidedAt: null },
+          select: { subtotalCents: true },
+        },
+        expenses: { select: { amountCents: true } },
+        timeEntries: { select: { clockIn: true, clockOut: true } },
+        subcontractors: { select: { amountCents: true } },
+      },
+      take: 200,
+    }),
+    prisma.business.findUnique({
+      where: { id: businessId },
+      select: { defaultHourlyRateCents: true },
+    }),
+  ]);
 
   // --- Expenses by category in the year (general + job-linked).
   const expenses = await prisma.jobExpense.findMany({
@@ -204,8 +218,19 @@ export async function fetchF9Data(
     jobs.map((j) => ({
       id: j.id,
       title: j.title,
-      revenueCents: j.invoices.reduce((s, inv) => s + toCents(inv.totalCents), 0),
-      costCents: j.expenses.reduce((s, e) => s + toCents(e.amountCents), 0),
+      revenueCents: j.invoices.reduce((s, inv) => s + toCents(inv.subtotalCents), 0),
+      costCents: jobCostCents({
+        expenseCents: j.expenses.reduce((s, e) => s + toCents(e.amountCents), 0),
+        laborMinutes: sumLaborMinutes(j.timeEntries),
+        hourlyRateCents:
+          business?.defaultHourlyRateCents == null
+            ? null
+            : toCents(business.defaultHourlyRateCents),
+        subcontractorCents: j.subcontractors.reduce(
+          (s, sub) => s + toCents(sub.amountCents),
+          0,
+        ),
+      }),
     })),
   );
 
