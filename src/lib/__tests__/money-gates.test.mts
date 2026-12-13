@@ -114,7 +114,7 @@ describe('money gates: forbidden() surfaces as a real HTTP 403, not the error bo
   });
 });
 
-describe('money gate: /reports — SEE_PRICES redirects, the F9 check stays forbidden()', () => {
+describe('money gate: /reports — SEE_PRICES redirects, F9 is owner/admin-only', () => {
   const src = page('reports/page.tsx');
 
   test('the SEE_PRICES denial itself is the redirect, not forbidden()', () => {
@@ -125,11 +125,15 @@ describe('money gate: /reports — SEE_PRICES redirects, the F9 check stays forb
     assert.doesNotMatch(gateBlock, /forbidden\(\)/);
   });
 
-  test('the F9 owner/admin check still denies via forbidden()', () => {
+  // 2026-12-13: F9 is on by default (the flag had no enablement path),
+  // so the owner/admin restriction is part of f9On itself. Price-seeing
+  // non-owner roles keep the basic reports instead of a page-wide 403.
+  test('F9 renders only for owner/admin and never 403s the whole page', () => {
     assert.match(
       src,
-      /f9On && role !== 'OWNER' && role !== 'ADMIN'\) \{\s*forbidden\(\);/
+      /const f9On =\s*isFlagOnByDefault\(parseFlags\(business\?\.featureFlags\), FLAG_REPORTS\) &&\s*\(role === 'OWNER' \|\| role === 'ADMIN'\);/
     );
+    assert.doesNotMatch(src, /forbidden\(\)/);
   });
 });
 

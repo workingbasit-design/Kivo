@@ -6,7 +6,7 @@ import { requireMembership } from '@/lib/membership';
 import { prisma } from '@/lib/prisma';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { getLocale } from '@/lib/i18n/server';
-import { parseFlags, isFlagOn, FLAG_REPORTS } from '@/lib/feature-flags';
+import { parseFlags, isFlagOnByDefault, FLAG_REPORTS } from '@/lib/feature-flags';
 import { fetchF9Data } from '@/lib/reports-f9-data';
 import {
   toCsv,
@@ -59,7 +59,7 @@ export async function exportF9Csv(
     where: { id: businessId },
     select: { featureFlags: true, timezone: true },
   });
-  if (!isFlagOn(parseFlags(business?.featureFlags), FLAG_REPORTS)) {
+  if (!isFlagOnByDefault(parseFlags(business?.featureFlags), FLAG_REPORTS)) {
     return { ok: false, error: 'Reports are not enabled for this business.' };
   }
 

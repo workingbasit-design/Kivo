@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { forbidden, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import {
   TrendingUp,
   Trophy,
@@ -19,7 +19,7 @@ import { getLocale } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n";
 import { Card, Button } from '@/components/kit';
 import { ReportBuilder, type SavedReportLite } from "@/components/ReportBuilder";
-import { parseFlags, isFlagOn, FLAG_REPORTS } from "@/lib/feature-flags";
+import { parseFlags, isFlagOnByDefault, FLAG_REPORTS } from "@/lib/feature-flags";
 import { F9Reports } from "./f9-reports";
 import { PageTitle } from '../_components/PageTitle';
 import { StatusPill } from '../_components/status-ui';
@@ -132,9 +132,8 @@ export default async function ReportsPage({
   // SEE_PRICES gate: reports are money data (the role matrix names
   // reports explicitly). Viewers without the capability (technicians)
   // are bounced to their dashboard before any stats load — same denial
-  // style as the rest of the money pages. (The F9 check below keeps
-  // forbidden(): it denies roles that CAN see prices, so a redirect
-  // would be wrong there.)
+  // style as the rest of the money pages. (F9 sections below are
+  // Owner/Admin-only; other price-seeing roles get the basic reports.)
   if (!canSeePrices(role)) {
     redirect('/dashboard');
   }
@@ -148,12 +147,14 @@ export default async function ReportsPage({
   });
   const currency = business?.currency;
 
-  // F9: per-business flag. When on, the six F9 reports render and the page
-  // is Owner/Admin-only (dispatchers/technicians get a 403).
-  const f9On = isFlagOn(parseFlags(business?.featureFlags), FLAG_REPORTS);
-  if (f9On && role !== 'OWNER' && role !== 'ADMIN') {
-    forbidden();
-  }
+  // F9: the six F9 reports render for Owner/Admin unless the business
+  // explicitly disabled the flag. (2026-12-13: the flag defaulted off
+  // with no enablement path, so F9 was unreachable for everyone.)
+  // Price-seeing non-owner roles keep the basic reports above without
+  // the F9 sections instead of a 403 on the whole page.
+  const f9On =
+    isFlagOnByDefault(parseFlags(business?.featureFlags), FLAG_REPORTS) &&
+    (role === 'OWNER' || role === 'ADMIN');
   const { year: yearParam } = await searchParams;
   const thisYear = new Date().getFullYear();
   const parsedYear = Number(yearParam);
@@ -496,11 +497,8 @@ export default async function ReportsPage({
             </details>
           </footer>
 
-          {/* F9: the six flag-gated reports (Owner/Admin only — enforced
-              above via forbidden() when the flag is on). The render call
-              was missing since the F9 feature commit (2026-10-16): the
-              component was built and gated but never mounted, so the
-              sections, CSV export and drill-down links never existed. */}
+          {/* F9: the six reports (Owner/Admin only, on unless the
+              business explicitly disabled the flag — 2026-12-13). */}
           {f9On && (
             <F9Reports
               businessId={businessId}

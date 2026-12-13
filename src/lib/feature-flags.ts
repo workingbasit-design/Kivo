@@ -29,7 +29,7 @@ export const FLAG_NOTIFICATIONS = 'notifications';
  * business — so the event stream was dead on arrival.)
  */
 export function defaultFeatureFlags(): string {
-  return serializeFlags({ [FLAG_NOTIFICATIONS]: true });
+  return serializeFlags({ [FLAG_NOTIFICATIONS]: true, [FLAG_REPORTS]: true });
 }
 
 /** F4: team roles, dispatch, my-day, clock in/out behind a per-business flag. */
@@ -59,6 +59,20 @@ export function parseFlags(raw: string | null | undefined): FeatureFlags {
 
 export function isFlagOn(flags: FeatureFlags, flag: string): boolean {
   return flags[flag] === true;
+}
+
+/**
+ * Flag that is ON unless explicitly set false.
+ *
+ * 2026-12-13 deep test (end-user): the F9 `reports` flag defaulted off
+ * and no settings toggle anywhere could turn it on, so the six F9
+ * reports (revenue, AR aging, job profitability, tax, expenses, leads)
+ * were unreachable for every business — same dead-on-arrival class as
+ * the 2026-11-10 notifications flag. Existing businesses have no
+ * `reports` key at all; only an explicit false disables it.
+ */
+export function isFlagOnByDefault(flags: FeatureFlags, flag: string): boolean {
+  return flags[flag] !== false;
 }
 
 export function serializeFlags(flags: FeatureFlags): string {

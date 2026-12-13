@@ -12,10 +12,12 @@ import assert from 'node:assert/strict';
 import {
   parseFlags,
   isFlagOn,
+  isFlagOnByDefault,
   withFlag,
   serializeFlags,
   defaultFeatureFlags,
   FLAG_NOTIFICATIONS,
+  FLAG_REPORTS,
 } from '../feature-flags.ts';
 
 test('new businesses get instant notifications ON by default', () => {
@@ -51,4 +53,17 @@ test('isFlagOn requires an explicit true', () => {
 test('serializeFlags round-trips', () => {
   const raw = serializeFlags({ [FLAG_NOTIFICATIONS]: true, reports: false });
   assert.deepEqual(parseFlags(raw), { [FLAG_NOTIFICATIONS]: true, reports: false });
+});
+
+// Regression (2026-12-13 deep test, end-user fix-verify): the F9
+// `reports` flag defaulted off with no settings toggle anywhere, so
+// the six F9 reports were unreachable for every business. Reports are
+// on unless explicitly disabled; new businesses get the flag at
+// registration like notifications.
+test('reports flag: on by default, explicit false disables', () => {
+  assert.equal(isFlagOnByDefault({}, FLAG_REPORTS), true);
+  assert.equal(isFlagOnByDefault({ [FLAG_REPORTS]: true }, FLAG_REPORTS), true);
+  assert.equal(isFlagOnByDefault({ [FLAG_REPORTS]: false }, FLAG_REPORTS), false);
+  const flags = parseFlags(defaultFeatureFlags());
+  assert.equal(flags[FLAG_REPORTS], true, 'reports flag must be on for new businesses');
 });
