@@ -60,6 +60,7 @@ export default async function InvoicePortalPage({
       number: true,
       date: true,
       subtotalCents: true,
+      discountAmountCents: true,
       taxRate: true,
       taxType: true,
       taxAmountCents: true,
@@ -175,8 +176,14 @@ export default async function InvoicePortalPage({
           <dl className="space-y-2 text-sm border-t border-line pt-4">
             <div className="flex justify-between">
               <dt className="text-ink-2">{t(locale, 't10money.invPortalSubtotal')}</dt>
-              <dd className="font-semibold text-ink">{formatCents(invoice.subtotalCents, invoice.business.currency)}</dd>
+              <dd className="font-semibold text-ink">{formatCents(invoice.subtotalCents + (invoice.discountAmountCents ?? BigInt(0)), invoice.business.currency)}</dd>
             </div>
+            {invoice.discountAmountCents != null && invoice.discountAmountCents > BigInt(0) && (
+              <div className="flex justify-between">
+                <dt className="text-ink-2">{t(locale, 't10money.discountLabel')}</dt>
+                <dd className="font-semibold text-ink">-{formatCents(invoice.discountAmountCents, invoice.business.currency)}</dd>
+              </div>
+            )}
             {invoice.taxAmountCents > BigInt(0) && (
               <div className="flex justify-between">
                 <dt className="text-ink-2">

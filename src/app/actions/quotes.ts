@@ -20,6 +20,7 @@ import {
 import { QUOTE_TRANSITIONS } from '@/lib/quote-status';
 import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expiry';
 import { computeQuoteTotals, type DiscountType } from '@/lib/quote-totals';
+import { parseDiscountForm } from '@/lib/discount';
 import { parseDepositAmount } from '@/lib/quote-deposit';
 import {
   getActiveShareToken,
@@ -82,28 +83,6 @@ const lineItemSchema = z.object({
 });
 
 type LineItem = z.infer<typeof lineItemSchema>;
-
-/** Parse an optional discount: type in PERCENT/AMOUNT/empty, value ≥ 0, PERCENT ≤ 100. */
-function parseDiscount(formData: FormData): {
-  type: DiscountType;
-  value: number | null;
-  error?: string;
-} {
-  const rawType = String(formData.get('discountType') ?? '').trim().toUpperCase();
-  if (!rawType) return { type: null, value: null };
-  if (rawType !== 'PERCENT' && rawType !== 'AMOUNT') {
-    return { type: null, value: null, error: 'Invalid discount type.' };
-  }
-  const value = Number(formData.get('discountValue'));
-  if (!Number.isFinite(value) || value < 0) {
-    return { type: null, value: null, error: 'Discount must be 0 or more.' };
-  }
-  if (rawType === 'PERCENT' && value > 100) {
-    return { type: null, value: null, error: 'Percentage discounts max out at 100%.' };
-  }
-  if (value === 0) return { type: null, value: null };
-  return { type: rawType as DiscountType, value: Math.round(value * 100) / 100 };
-}
 
 async function clientKey(prefix: string): Promise<string> {
   const h = await headers();
@@ -185,7 +164,7 @@ export async function createQuote(
   if (itemsError || !items) return { error: itemsError ?? 'Invalid line items.' };
 
   // Discount comes from the form; anything invalid is a hard error.
-  const discount = parseDiscount(formData);
+  const discount = parseDiscountForm(formData);
   if (discount.error) return { error: discount.error };
   // Server-side money math - the single source of truth. Discount applies
   // before tax (tax comes from the business's region settings), so the
@@ -315,7 +294,7 @@ export async function updateQuoteItems(
   );
   if (itemsError || !items) return { error: itemsError ?? 'Invalid line items.' };
 
-  const discount = parseDiscount(formData);
+  const discount = parseDiscountForm(formData);
   if (discount.error) return { error: discount.error };
 
   const business = await prisma.business.findUnique({

@@ -40,6 +40,9 @@ import { invoiceEmail } from '@/lib/messaging/email-templates';
 import { appBaseUrl } from '@/lib/app-url';
 import { invoicePaidUpdate, invoiceDueAt } from '@/lib/invoice-paid';
 import { parseDateInputInTimezone } from '@/lib/utils';
+import { parseDiscountForm } from '@/lib/discount';
+import { computeQuoteTotals } from '@/lib/quote-totals';
+import { writeInvoiceTaxLines } from '@/lib/invoice-tax-lines';
 
 export type ActionResult = { error?: string; ok?: boolean; id?: string };
 
@@ -134,7 +137,6 @@ async function checkLimit(key: string): Promise<ActionResult | null> {
   return null;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function parseLineItems(raw: string | null): { items?: LineItem[]; error?: string } {
   if (!raw) return { items: [] };
@@ -190,6 +192,11 @@ export async function createInvoice(
     formData.get('itemsJson') as string | null
   );
   if (itemsError || !items) return { error: itemsError ?? 'Invalid line items.' };
+
+  // 2026-12-14 deep test: the form's discount controls were never read,
+  // so a previewed discount silently vanished from the stored total.
+  const discount = parseDiscountForm(formData);
+  if (discount.error) return { error: discount.error };
 
   // Tax defaults come from the business's region settings; an explicit,
   // valid form value still wins (backwards compatible).
@@ -256,11 +263,19 @@ export async function createInvoice(
   // invoice form preview: reconstruct the lines from the stored tax type +
   // rate so a hand-edited rate still breaks down consistently, and the
   // default type/rate rebuild the business's config lines verbatim.
-  const subtotal = round2(items.reduce((s, i) => s + i.qty * i.rate, 0));
-  const taxAmount = calcTax(subtotal, {
+  // Discount applies before tax (same math as quotes): tax is charged
+  // on the discounted amount, never the raw subtotal.
+  const totals = computeQuoteTotals(
+    items.map((i) => ({ qty: i.qty, unitPrice: i.rate })),
+    discount,
+    splitStoredTax(taxType, parsed.data.taxRate)
+  );
+  const subtotal = totals.taxable; // net pre-tax; gross = + discountAmount
+  const taxAmount = totals.taxAmount;
+  const total = totals.total;
+  const { breakdown: taxBreakdown } = calcTax(subtotal, {
     taxes: splitStoredTax(taxType, parsed.data.taxRate),
-  }).taxAmount;
-  const total = round2(subtotal + taxAmount);
+  });
 
   const notesParts: string[] = [];
   const userNotes = parsed.data.notes?.trim();
@@ -292,8 +307,21 @@ export async function createInvoice(
         customerId: customer.id,
         businessId,
         jobId: linkJob?.id ?? undefined,
+        discountType: discount.type,
+        discountValue: discount.value,
+        discountValueCents:
+          discount.type === 'AMOUNT'
+            ? dollarsToCents(discount.value)
+            : null,
+        discountAmountCents:
+          totals.discountAmount > 0
+            ? dollarsToCents(totals.discountAmount)
+            : null,
       },
     });
+    // M3 tax snapshot — reports/exports read these rows (2026-12-14:
+    // they were never written, so sales-tax reporting read $0).
+    await writeInvoiceTaxLines(tx, inv.id, taxBreakdown, subtotal);
     await tx.invoiceLineItem.createMany({
       data: items.map((item, idx) => ({
         invoiceId: inv.id,

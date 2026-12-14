@@ -373,6 +373,15 @@ model Invoice {
   jobId          String? // set for progress/milestone invoices linked to a job
   job            Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
   milestoneLabel String? // e.g. "Deposit", "Milestone 2 — rough-in", "Final"
+  // 2026-12-14 deep test: invoice discount (mirrors Quote). The form
+  // always showed discount controls; createInvoice never applied them.
+  // subtotalCents is the NET (discounted, pre-tax) amount so
+  // subtotal + tax = total and profitability revenue stays net;
+  // discountAmountCents preserves the gross for display.
+  discountType      String? // "PERCENT" | "AMOUNT"; null = no discount
+  discountValue     Float? // percent (0-100) when PERCENT; dollars when AMOUNT
+  discountValueCents BigInt? // cents; null for PERCENT / no discount
+  discountAmountCents BigInt? // actual discount taken, cents; null = none
   payments       Payment[]
   lineItems      InvoiceLineItem[]
   taxLines       InvoiceTaxLine[] // immutable per-invoice tax snapshot (M3)

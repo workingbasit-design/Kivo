@@ -36,6 +36,7 @@ import { prisma } from './prisma.ts';
 import { LIST_MAX_SIZE } from './list-page.ts';
 import { dollarsToCents, centsToDollars } from './money.ts';
 import { getTaxConfig, calcTax, gatedTaxConfig } from './tax.ts';
+import { writeInvoiceTaxLines } from './invoice-tax-lines.ts';
 import { resolveTaxProvince } from './property-tax.ts';
 import { nextDocumentNumber } from './numbering.ts';
 import {
@@ -142,7 +143,9 @@ export async function generatePerVisitInvoice(
       // charges no tax (same M2 hole as the batch path).
       const gated = gatedTaxConfig(ctx.gstHstRegistered, taxConfig);
       const taxRate = gated.taxRate;
-      const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
+      const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
+        taxes: gated.taxes,
+      });
       const total = round2(subtotal + taxAmount);
       const num = await nextDocumentNumber(tx, businessId, 'INVOICE');
       const dateValue = parseDateInputInTimezone(todayInTimezone(ctx.timezone), ctx.timezone);
@@ -169,6 +172,7 @@ export async function generatePerVisitInvoice(
           createdBy,
         },
       });
+      await writeInvoiceTaxLines(tx, inv.id, taxBreakdown, subtotal);
       await tx.invoiceLineItem.create({
         data: {
           invoiceId: inv.id,
@@ -353,7 +357,9 @@ async function generateMonthlyForSeries(
     // charges no tax (same M2 hole as the batch path).
     const gated = gatedTaxConfig(ctx.gstHstRegistered, taxConfig);
     const taxRate = gated.taxRate;
-    const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
+    const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
+        taxes: gated.taxes,
+      });
     const total = round2(subtotal + taxAmount);
     const num = await nextDocumentNumber(tx, businessId, 'INVOICE');
     const dateValue = parseDateInputInTimezone(todayKey, ctx.timezone);
@@ -378,6 +384,7 @@ async function generateMonthlyForSeries(
         createdBy,
       },
     });
+    await writeInvoiceTaxLines(tx, inv.id, taxBreakdown, subtotal);
     await tx.invoiceLineItem.createMany({
       data: billable.map((v, idx) => ({
         invoiceId: inv.id,

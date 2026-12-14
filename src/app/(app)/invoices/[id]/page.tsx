@@ -253,8 +253,14 @@ export default async function InvoiceDetailPage({
         <dl className="mt-6 space-y-1.5 text-sm max-w-xs ml-auto tabular-nums">
           <div className="flex justify-between text-ink-2">
             <dt>{L('invoices.subtotal')}</dt>
-            <dd className="font-semibold"><MoneyText dollars={centsToDollars(invoice.subtotalCents)} locale={locale} /></dd>
+            <dd className="font-semibold"><MoneyText dollars={centsToDollars(invoice.subtotalCents + (invoice.discountAmountCents ?? BigInt(0)))} locale={locale} /></dd>
           </div>
+          {invoice.discountAmountCents != null && invoice.discountAmountCents > BigInt(0) && (
+            <div className="flex justify-between text-ink-2">
+              <dt>{L('t10money.discountLabel')}</dt>
+              <dd className="font-semibold">-<MoneyText dollars={centsToDollars(invoice.discountAmountCents)} locale={locale} /></dd>
+            </div>
+          )}
           {/* No tax lines at all when no tax was charged (M2: an unregistered
               business must not see a "GST 0% — $0.00" line). */}
           {taxAmountDollars > 0 && taxLines.map((l) => (

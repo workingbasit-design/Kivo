@@ -82,6 +82,12 @@ export default function InvoiceForm({
   // createInvoice redirects to the new invoice on success; toast on failure only.
   useResultToast(state, {});
   const [subtotal, setSubtotal] = useState(0);
+  // 2026-12-14 deep test: discount controls existed but the summary (and
+  // server) ignored them. Track the discount so preview == stored total.
+  const [discount, setDiscount] = useState<{
+    type: 'PERCENT' | 'AMOUNT' | null;
+    value: number;
+  }>({ type: null, value: 0 });
   // Selected customer drives the auto-fetched payment summary below the
   // select (2026-10-28): balance due, unpaid invoices, last payment.
   const [customerId, setCustomerId] = useState<string>(jobContext?.customerId ?? '');
@@ -229,10 +235,17 @@ export default function InvoiceForm({
   // taxType + taxRate), so the previewed total is always the stored total.
   // (Quebec QST is 9.975% on the price before GST - Revenu Québec changed
   // this from GST-inclusive on 2013-01-01.)
-  const { taxAmount, breakdown: lines } = calcTax(subtotal, {
+  const discountAmount =
+    discount.type === 'PERCENT'
+      ? round2((subtotal * Math.min(100, discount.value)) / 100)
+      : discount.type === 'AMOUNT'
+        ? round2(Math.min(subtotal, discount.value))
+        : 0;
+  const taxable = round2(subtotal - discountAmount);
+  const { taxAmount, breakdown: lines } = calcTax(taxable, {
     taxes: splitStoredTax(taxSel.taxType, taxSel.taxRate),
   });
-  const total = round2(subtotal + taxAmount);
+  const total = round2(taxable + taxAmount);
 
   return (
     <form
@@ -350,6 +363,7 @@ export default function InvoiceForm({
         <h2 className="text-sm font-bold text-ink mb-3">{t(locale, 'invoices.lineItems')}</h2>
         <LineItemsEditor
           onSubtotal={setSubtotal}
+          onDiscount={setDiscount}
           currency={taxConfig.currency}
           locale={locale}
           initialItems={
@@ -407,6 +421,12 @@ export default function InvoiceForm({
             <dt>{t(locale, 't10money.subtotalLabel')}</dt>
             <dd className="font-semibold">{formatMoney(subtotal, taxConfig.currency)}</dd>
           </div>
+          {discountAmount > 0 && (
+            <div className="flex justify-between text-ink-2">
+              <dt>{t(locale, 't10money.discountLabel')}</dt>
+              <dd className="font-semibold">-{formatMoney(discountAmount, taxConfig.currency)}</dd>
+            </div>
+          )}
           {/* No tax lines at all when no tax is charged (M2: an unregistered
               business must not see a "GST 0% — $0.00" line). */}
           {taxAmount > 0 && lines.map((l) => (

@@ -17,6 +17,7 @@ import { dollarsToCents, centsToDollars } from '@/lib/money';
 import { invoiceDueAt } from '@/lib/invoice-paid';
 import { parseDateInputInTimezone } from '@/lib/utils';
 import { nextDocumentNumber } from '@/lib/numbering';
+import { writeInvoiceTaxLines } from '@/lib/invoice-tax-lines';
 
 // Mirrors the server action's whitelist (src/app/actions/invoices.ts) so a
 // garbage taxType can't be stored with mismatched rate semantics.
@@ -139,9 +140,9 @@ export async function POST(req: Request) {
   );
   // Server-side money math via the shared tax engine - the single source of
   // truth, identical to the app's createInvoice path (per-line rounding).
-  const taxAmount = calcTax(subtotal, {
+  const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
     taxes: splitStoredTax(gatedTax.taxType, gatedTax.taxRate),
-  }).taxAmount;
+  });
   const total = round2(subtotal + taxAmount);
   const apiTz = apiBusiness?.timezone ?? 'America/Toronto';
   const apiDateValue = parseDateInputInTimezone(d.date, apiTz);
@@ -166,6 +167,7 @@ export async function POST(req: Request) {
       },
       select,
     });
+    await writeInvoiceTaxLines(tx, inv.id, taxBreakdown, subtotal);
     if (d.items) {
       await tx.invoiceLineItem.createMany({
         data: d.items.map((item, idx) => ({

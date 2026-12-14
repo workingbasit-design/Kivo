@@ -24,6 +24,7 @@ import {
   type BatchPreviewRow,
 } from '@/lib/billing';
 import { clientIpFromHeaders } from '@/lib/client-ip';
+import { writeInvoiceTaxLines } from '@/lib/invoice-tax-lines';
 
 export type BatchPreviewResult = { error?: string; rows?: BatchPreviewRow[] };
 export type ConfirmBatchResult = { error?: string; ok?: boolean; created?: number };
@@ -180,7 +181,9 @@ export async function confirmBatchInvoices(
       const taxConfig = taxConfigForJob(business, job.property?.province, job.customer.province);
       const gated = gatedTaxConfig(registered, taxConfig);
       const taxRate = gated.taxRate;
-      const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
+      const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
+        taxes: gated.taxes,
+      });
       const total = round2(subtotal + taxAmount);
       const number = await nextDocumentNumber(tx, businessId, 'INVOICE');
 
@@ -206,6 +209,7 @@ export async function confirmBatchInvoices(
           milestoneLabel: null,
         },
       });
+      await writeInvoiceTaxLines(tx, invoice.id, taxBreakdown, subtotal);
       await tx.invoiceLineItem.create({
         data: {
           invoiceId: invoice.id,
@@ -287,7 +291,9 @@ export async function createMilestoneInvoice(
 
   const subtotal = round2(amount);
   // Per-line tax through the shared engine (see confirmBatchInvoices).
-  const taxAmount = calcTax(subtotal, { taxes: gated.taxes }).taxAmount;
+  const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
+    taxes: gated.taxes,
+  });
   const total = round2(subtotal + taxAmount);
   const invoiceDate = localMidnight(
     todayInTimezone(business?.timezone, business?.regionCode)
@@ -316,6 +322,7 @@ export async function createMilestoneInvoice(
         milestoneLabel: label,
       },
     });
+    await writeInvoiceTaxLines(tx, inv.id, taxBreakdown, subtotal);
     await tx.invoiceLineItem.create({
       data: {
         invoiceId: inv.id,
