@@ -14,6 +14,7 @@
 
 import type { Metadata } from 'next';
 import { prisma } from '@/lib/prisma';
+import { unsafeUnscoped } from '@/lib/tenant-guard';
 import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
 import { getCspNonce } from '@/lib/csp-nonce';
@@ -23,7 +24,6 @@ import {
   matchesCity,
   localityFromAddress,
   isPhoneVerified,
-  ratingSummary,
 } from '@/lib/directory';
 import { CustomerHomePage } from '@/components/public/CustomerHomePage';
 
@@ -57,15 +57,33 @@ export default async function HomePage() {
       directoryHideAddress: true,
       bookingPage: { select: { slug: true } },
       services: { select: { name: true }, orderBy: { name: 'asc' }, take: 8 },
-      reviews: { select: { rating: true } },
     },
     orderBy: { name: 'asc' },
     take: 200,
   });
 
+  // 2026-12-15 deep test (leg C): review counts/averages from one
+  // groupBy, mirroring /directory's Tier B fix — the nested reviews
+  // read loaded every rating for up to 200 businesses on the homepage.
+  // Public aggregates for already-filtered listed businesses only.
+  const ratingByBusiness = new Map<string, { count: number; avg: number | null }>();
+  for (const r of await unsafeUnscoped('home:review-ratings', (db) =>
+    db.review.groupBy({
+      by: ['businessId'],
+      where: { businessId: { in: businesses.map((b) => b.id) } },
+      _count: { _all: true },
+      _avg: { rating: true },
+    })
+  )) {
+    ratingByBusiness.set(r.businessId, {
+      count: r._count._all,
+      avg: r._avg.rating === null ? null : Math.round(r._avg.rating * 10) / 10,
+    });
+  }
+
   const results = businesses
     .map((b) => {
-      const { count, avg } = ratingSummary(b.reviews);
+      const { count, avg } = ratingByBusiness.get(b.id) ?? { count: 0, avg: null };
       return {
         id: b.id,
         name: b.name,

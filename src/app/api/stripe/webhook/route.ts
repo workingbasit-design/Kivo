@@ -29,7 +29,10 @@ export async function POST(req: Request) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   const platformSecret = process.env.STRIPE_SECRET_KEY;
   if (!secret || !platformSecret) {
-    return NextResponse.json({ error: 'Webhooks not configured.' }, { status: 500 });
+    // 2026-12-15 deep test (leg A LOW-4): generic error — do not leak
+    // server configuration state to unauthenticated callers.
+    logger.error('stripe webhook: secret not configured');
+    return NextResponse.json({ error: 'Bad signature.' }, { status: 400 });
   }
 
   const rawBody = await req.text();

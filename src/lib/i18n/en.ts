@@ -108,6 +108,8 @@ const en: Dict = {
     confirmCancelBody: 'The job will be marked cancelled. You can still find it in your job list.',
     confirmDeleteTitle: 'Delete this job?',
     confirmDeleteBody: 'This permanently deletes the job and its schedule entry. This cannot be undone.',
+    confirmDeleteInvoiceWarningOne: 'Warning: this job has a linked invoice. The invoice stays on file for tax records, but it will no longer be attached to a job.',
+    confirmDeleteInvoiceWarningMany: 'Warning: this job has linked invoices. The invoices stay on file for tax records, but they will no longer be attached to a job.',
     confirmRemoveTitle: 'Remove from schedule?',
     confirmRemoveBody: 'This permanently deletes the scheduled job. This cannot be undone.',
     keepIt: 'Keep it',

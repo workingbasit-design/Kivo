@@ -25,6 +25,7 @@ import {
 } from '@/lib/billing';
 import { clientIpFromHeaders } from '@/lib/client-ip';
 import { writeInvoiceTaxLines } from '@/lib/invoice-tax-lines';
+import { applyQuoteDepositsToInvoiceTx } from '@/lib/quote-deposit-apply';
 
 export type BatchPreviewResult = { error?: string; rows?: BatchPreviewRow[] };
 export type ConfirmBatchResult = { error?: string; ok?: boolean; created?: number };
@@ -219,6 +220,13 @@ export async function confirmBatchInvoices(
           position: 0,
         },
       });
+      // 2026-12-15 deep test (F-1): apply any collected quote deposit.
+      await applyQuoteDepositsToInvoiceTx(tx, {
+        businessId,
+        jobNotes: job.notes,
+        invoiceId: invoice.id,
+        invoiceTotalCents: invoice.totalCents,
+      });
       numbers.push(number);
       createdIds.push(invoice.id);
     }
@@ -331,6 +339,13 @@ export async function createMilestoneInvoice(
         unitPriceCents: dollarsToCents(subtotal) ?? BigInt(0),
         position: 0,
       },
+    });
+    // 2026-12-15 deep test (F-1): apply any collected quote deposit.
+    await applyQuoteDepositsToInvoiceTx(tx, {
+      businessId,
+      jobNotes: job.notes,
+      invoiceId: inv.id,
+      invoiceTotalCents: inv.totalCents,
     });
     return inv;
   });

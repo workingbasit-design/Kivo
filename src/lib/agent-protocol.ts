@@ -90,6 +90,7 @@ export const PROPOSAL_STATUS = {
 /** Rate limits for the public agent surface (per client IP, advisory - see rate-limit.ts). */
 export const AGENT_SEARCH_LIMIT = { limit: 60, windowMs: 60 * 1000 }; // 60 searches/min/IP
 export const AGENT_PROPOSAL_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 }; // 5 proposals/hour/IP (spam-prone)
+export const AGENT_STATUS_LIMIT = { limit: 60, windowMs: 60 * 1000 }; // 60 status checks/min/IP (2026-12-15 leg A LOW-2)
 
 /** A label the assistant gives itself, e.g. "my assistant". Pure. */
 export function normalizeAgentName(raw: unknown): string {

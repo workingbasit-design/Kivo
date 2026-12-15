@@ -107,6 +107,8 @@ const fr: Dictionary = {
     confirmCancelBody: 'Le travail sera marqué comme annulé. Vous le retrouverez dans votre liste de travaux.',
     confirmDeleteTitle: 'Supprimer ce travail ?',
     confirmDeleteBody: 'Ceci supprime définitivement le travail et son entrée à l’horaire. Cette action est irréversible.',
+    confirmDeleteInvoiceWarningOne: 'Attention : ce travail a une facture liée. La facture reste au dossier pour les impôts, mais elle ne sera plus rattachée à un travail.',
+    confirmDeleteInvoiceWarningMany: 'Attention : ce travail a des factures liées. Les factures restent au dossier pour les impôts, mais elles ne seront plus rattachées à un travail.',
     confirmRemoveTitle: "Retirer de l'horaire ?",
     confirmRemoveBody: 'Ceci supprime définitivement le travail planifié. Cette action est irréversible.',
     keepIt: 'Garder',

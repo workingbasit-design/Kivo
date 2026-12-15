@@ -1394,6 +1394,13 @@ model QuoteDeposit {
   stripeCheckoutSessionId String?  @unique
   receiptUrl              String?
   note                    String?
+  // 2026-12-15 deep test (F-1): collected deposits apply to the invoice
+  // billed for the converted job as Payment rows. appliedAmountCents is
+  // cumulative (a deposit larger than one invoice carries its remainder
+  // to the next); appliedInvoiceId/appliedAt record the latest invoice.
+  appliedAmountCents      BigInt?
+  appliedInvoiceId        String?
+  appliedAt               DateTime?
   createdBy            String? // M7: User.id of the acting membership user; 'system' for system/cron writes
   updatedBy            String? // M7: User.id of the last acting membership user
   createdAt            DateTime @default(now())

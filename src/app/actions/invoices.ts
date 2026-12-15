@@ -43,6 +43,11 @@ import { parseDateInputInTimezone } from '@/lib/utils';
 import { parseDiscountForm } from '@/lib/discount';
 import { computeQuoteTotals } from '@/lib/quote-totals';
 import { writeInvoiceTaxLines } from '@/lib/invoice-tax-lines';
+import {
+  applyQuoteDepositsToInvoiceTx,
+  releaseQuoteDepositAllocationsTx,
+  QUOTE_DEPOSIT_TX_PREFIX,
+} from '@/lib/quote-deposit-apply';
 
 export type ActionResult = { error?: string; ok?: boolean; id?: string };
 
@@ -247,14 +252,14 @@ export async function createInvoice(
   // customer the invoice is for — a mismatched pair stays unlinked
   // rather than corrupting the job's invoice list.
   const rawJobId = String(formData.get('jobId') ?? '').trim();
-  let linkJob: { id: string; invoicedAt: Date | null } | null = null;
+  let linkJob: { id: string; invoicedAt: Date | null; notes: string | null } | null = null;
   if (rawJobId) {
     const job = await prisma.job.findFirst({
       where: { id: rawJobId, businessId },
-      select: { id: true, customerId: true, invoicedAt: true },
+      select: { id: true, customerId: true, invoicedAt: true, notes: true },
     });
     if (job && job.customerId === customer.id) {
-      linkJob = { id: job.id, invoicedAt: job.invoicedAt };
+      linkJob = { id: job.id, invoicedAt: job.invoicedAt, notes: job.notes };
     }
   }
 
@@ -339,6 +344,18 @@ export async function createInvoice(
       await tx.job.update({
         where: { id: linkJob.id, businessId },
         data: { invoicedAt: new Date() },
+      });
+    }
+    // 2026-12-15 deep test (F-1): a deposit collected on the quote this
+    // job was converted from applies to this invoice as a payment, so
+    // the customer is billed only the remaining balance.
+    if (linkJob) {
+      await applyQuoteDepositsToInvoiceTx(tx, {
+        businessId,
+        jobNotes: linkJob.notes,
+        invoiceId: inv.id,
+        invoiceTotalCents: inv.totalCents,
+        actorId,
       });
     }
     // F1a: audit inside the tx — a failed audit write rolls the create back.
@@ -565,11 +582,32 @@ export async function voidInvoice(
     return { error: 'This invoice is already voided.' };
   }
 
-  await prisma.invoice.update({
-    where: { id, businessId },
-    // M10: status='VOID' is the single source of truth; voidedAt/voidReason
-    // stay as the audit fields.
-    data: { status: 'VOID', voidedAt: new Date(), voidReason: reason },
+  await prisma.$transaction(async (tx) => {
+    await tx.invoice.update({
+      where: { id, businessId },
+      // M10: status='VOID' is the single source of truth; voidedAt/voidReason
+      // stay as the audit fields.
+      data: { status: 'VOID', voidedAt: new Date(), voidReason: reason },
+    });
+    // 2026-12-15 deep test (F-1): deposit money applied to this invoice
+    // returns to unapplied so the next invoice for the job can take it;
+    // the allocation payment rows void with the invoice.
+    const depositPayments = await tx.payment.findMany({
+      where: {
+        businessId,
+        invoiceId: id,
+        status: 'COMPLETED',
+        transactionId: { startsWith: QUOTE_DEPOSIT_TX_PREFIX },
+      },
+      select: { id: true, amountCents: true, transactionId: true },
+    });
+    if (depositPayments.length > 0) {
+      await releaseQuoteDepositAllocationsTx(tx, businessId, depositPayments);
+      await tx.payment.updateMany({
+        where: { businessId, id: { in: depositPayments.map((p) => p.id) } },
+        data: { status: 'VOID', voidedAt: new Date(), voidReason: reason },
+      });
+    }
   });
   try {
     await auditUserAction(
@@ -626,7 +664,7 @@ export async function voidPayment(
   // `where: { id }` both threw TenantScopeError (surfaced as React #441).
   const payment = await prisma.payment.findFirst({
     where: { id, businessId },
-    select: { id: true, voidedAt: true, status: true, invoiceId: true },
+    select: { id: true, voidedAt: true, status: true, invoiceId: true, amountCents: true, transactionId: true },
   });
   if (!payment) return { error: 'Payment not found.' };
   if (payment.voidedAt || payment.status === 'VOID') return { error: 'This payment is already voided.' };
@@ -643,6 +681,9 @@ export async function voidPayment(
       // stay as the audit fields.
       data: { status: 'VOID', voidedAt: new Date(), voidReason: reason },
     });
+    // 2026-12-15 deep test (F-1): voiding a deposit-allocation payment
+    // returns that deposit money to unapplied.
+    await releaseQuoteDepositAllocationsTx(tx, businessId, [payment]);
     // F1a: audit inside the tx — a failed audit write rolls the void back.
     await auditUserAction(
       tx,

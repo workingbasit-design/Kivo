@@ -891,6 +891,15 @@ export default function JobDetailClient({ vm }: { vm: JobDetailVm }) {
         <p className="text-[15px] text-ink-2">
           {confirm === 'cancel' ? jobsL('confirmCancelBody') : jobsL('confirmDeleteBody')}
         </p>
+        {confirm === 'delete' && vm.invoices.length > 0 && (
+          <p className="mt-2 text-[15px] font-semibold text-ink">
+            {jobsL(
+              vm.invoices.length === 1
+                ? 'confirmDeleteInvoiceWarningOne'
+                : 'confirmDeleteInvoiceWarningMany'
+            )}
+          </p>
+        )}
       </BottomSheet>
     </div>
   );

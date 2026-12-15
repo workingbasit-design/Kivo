@@ -63,6 +63,12 @@ async function notifyOwner(ticket: {
 }
 
 export async function POST(req: Request) {
+  // 2026-12-15 deep test (leg A LOW-1): POST lacked the same-origin
+  // check PATCH has — a cross-site simple request could file tickets
+  // attributed to a signed-in victim's business. Non-browser clients
+  // (no Origin/Referer) still pass, per csrf.ts policy.
+  const originCheck = checkSameOrigin(req);
+  if (!originCheck.ok) return originForbidden();
   const ip = await publicClientIp();
   const rl = await rateLimitDurable(`support-ticket:${ip}`, TICKET_LIMIT);
   if (!rl.ok) {

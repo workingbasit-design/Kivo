@@ -62,7 +62,9 @@ function buildCsp(nonce: string, pathname: string): string {
  */
 function withCsp(response: NextResponse, nonce: string, pathname: string): NextResponse {
   response.headers.set('Content-Security-Policy', buildCsp(nonce, pathname));
-  response.headers.set('x-nonce', nonce);
+  // 2026-12-15 deep test (leg A LOW-3): the nonce travels on the
+  // REQUEST header for server components; echoing it on responses is
+  // unnecessary surface, so it is not set here.
   return response;
 }
 

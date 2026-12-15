@@ -27,6 +27,7 @@
 import { prisma } from './prisma.ts';
 import { isVoidedInvoice, sumMoneyPayments } from './invoice-status.ts';
 import { nextDocumentNumber } from './numbering.ts';
+import { applyQuoteDepositsToInvoiceTx } from './quote-deposit-apply.ts';
 
 export type PrismaTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
@@ -37,7 +38,7 @@ export async function settleJobPaidTx(
 ): Promise<void> {
   const job = await tx.job.findFirst({
     where: { id: jobId, businessId },
-    select: { id: true, priceCents: true, title: true, customerId: true },
+    select: { id: true, priceCents: true, title: true, customerId: true, notes: true },
   });
   if (!job) return;
 
@@ -99,24 +100,47 @@ export async function settleJobPaidTx(
       where: { id: job.id, businessId },
       data: { invoicedAt: new Date() },
     });
-    await tx.payment.create({
-      data: {
-        amountCents: priceCents,
-        provider: 'OTHER',
-        status: 'COMPLETED',
-        invoiceId: inv.id,
-        businessId,
-      },
+    // 2026-12-15 deep test (F-1): a collected quote deposit is part of
+    // the money in hand — apply it first, OTHER covers only the rest,
+    // so the ledger never double-counts the deposit.
+    const depositApplied = await applyQuoteDepositsToInvoiceTx(tx, {
+      businessId,
+      jobNotes: job.notes,
+      invoiceId: inv.id,
+      invoiceTotalCents: priceCents,
     });
+    if (priceCents - depositApplied > BigInt(0)) {
+      await tx.payment.create({
+        data: {
+          amountCents: priceCents - depositApplied,
+          provider: 'OTHER',
+          status: 'COMPLETED',
+          invoiceId: inv.id,
+          businessId,
+        },
+      });
+    }
     return;
   }
 
+  let depositApplied = false;
   for (const inv of invoices) {
     // D1 (2026-11-29 deep test): never settle money against a voided
     // invoice - marking the job paid must not resurrect it to PAID.
     if (isVoidedInvoice(inv)) continue;
     // Voided payments are not money: settle the genuine outstanding balance.
-    const paidCents = sumMoneyPayments(inv.payments);
+    let paidCents = sumMoneyPayments(inv.payments);
+    // 2026-12-15 deep test (F-1): unapplied quote deposit settles first.
+    if (!depositApplied) {
+      depositApplied = true;
+      paidCents += await applyQuoteDepositsToInvoiceTx(tx, {
+        businessId,
+        jobNotes: job.notes,
+        invoiceId: inv.id,
+        invoiceTotalCents: inv.totalCents,
+        alreadyPaidCents: paidCents,
+      });
+    }
     const outstandingCents = inv.totalCents - paidCents;
     if (outstandingCents > BigInt(0)) {
       await tx.payment.create({

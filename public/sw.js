@@ -16,7 +16,11 @@
  *  - `notificationclick`: focuses an open EveryJob tab or opens the
  *    deep-link URL (defaults to /dashboard).
  */
-const CACHE_VERSION = 'kivo-v2';
+// v3 (2026-12-15 deep test, leg C): v2 cached authenticated navigation
+// HTML in the shell cache and never purged it on logout — a shared
+// device could resurrect the previous user's pages offline. Bumping
+// the version purges every v2 cache on activate.
+const CACHE_VERSION = 'kivo-v3';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
@@ -56,23 +60,43 @@ self.addEventListener('fetch', (event) => {
   // API traffic is never cached.
   if (url.pathname.startsWith('/api/')) return;
 
-  // Navigations: try network, fall back to cache, then the offline page.
+  // Navigations: network-first. Only PUBLIC shell pages are cached for
+  // offline fallback; authenticated app pages and token links (portal,
+  // quote/invoice share, sign, booking) are never written to Cache
+  // Storage, so logout/shared-device use cannot resurrect them.
   if (request.mode === 'navigate') {
+    const PUBLIC_SHELL = ['/', '/login', '/register', '/start', '/offline', '/directory'];
+    const cacheable =
+      PUBLIC_SHELL.includes(url.pathname) ||
+      url.pathname.startsWith('/directory/');
     event.respondWith(
       (async () => {
         try {
           const res = await fetch(request);
-          const cache = await caches.open(SHELL_CACHE);
-          cache.put(request, res.clone());
+          if (cacheable && res.ok) {
+            const cache = await caches.open(SHELL_CACHE);
+            cache.put(request, res.clone());
+          }
           return res;
         } catch {
-          const cached = await caches.match(request);
-          if (cached) return cached;
+          if (cacheable) {
+            const cached = await caches.match(request);
+            if (cached) return cached;
+          }
           const offline = await caches.match('/offline');
           return offline || Response.error();
         }
       })()
     );
+    return;
+  }
+
+  // RSC payloads and token-bearing GETs carry tenant data — network-only.
+  if (
+    url.searchParams.has('_rsc') ||
+    request.headers.get('RSC') === '1' ||
+    /^\/(portal|q|i|sign|book|a)\//.test(url.pathname)
+  ) {
     return;
   }
 
