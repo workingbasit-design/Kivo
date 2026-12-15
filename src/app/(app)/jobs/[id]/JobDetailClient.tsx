@@ -34,6 +34,7 @@ import DirectoryPromptCard from '@/components/DirectoryPromptCard';
 import { updateJobStatus, deleteJob } from '@/app/actions/jobs';
 import { assignJobTechnician } from '@/app/actions/dispatch';
 import { previousPipelineStatus, jobStatusLabel } from '@/lib/job-status';
+import { jobInvoicePrimaryAction } from '@/lib/invoice-status';
 import { clearLastOpenedRecord } from '@/lib/continue-candidate';
 import { formatMoney } from '@/lib/money';
 import { localeMoneyTag, statusLabel, cn } from '@/lib/utils';
@@ -315,14 +316,17 @@ export default function JobDetailClient({ vm }: { vm: JobDetailVm }) {
     // after a client-side Mark-complete, so the pro was offered
     // "Edit job" instead of "Create invoice" until a full reload.
     // vm.invoices does not change during completion, so it stays correct.
-    if (vm.invoices.length === 0) {
+    // 2026-12-15 deep test: all-voided invoices mean "Create invoice"
+    // again (re-bill after a void), not "View" the voided record.
+    const invoiceAction = jobInvoicePrimaryAction(vm.invoices);
+    if (invoiceAction.kind === 'create') {
       primaryLabel = jobsL('createInvoice');
       // D4: carry the job context so the invoice form opens prefilled
       // and the created invoice links back to this job.
       onPrimary = () => router.push(`/invoices/new?jobId=${vm.id}`);
-    } else if (vm.invoices[0]) {
+    } else if (invoiceAction.kind === 'view') {
       primaryLabel = jobsL('viewInvoice');
-      onPrimary = () => router.push(`/invoices/${vm.invoices[0].id}`);
+      onPrimary = () => router.push(`/invoices/${invoiceAction.invoiceId}`);
     } else {
       primaryLabel = jobsL('editJob');
       onPrimary = goEdit;

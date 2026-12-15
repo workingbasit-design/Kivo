@@ -68,3 +68,33 @@ test('planDepositAllocations: zero or negative balance allocates nothing', () =>
   assert.deepEqual(planDepositAllocations([dep('d1', BigInt(5000))], BigInt(0)), []);
   assert.deepEqual(planDepositAllocations([dep('d1', BigInt(5000))], BigInt(-100)), []);
 });
+
+import { jobInvoicePrimaryAction } from '../invoice-status.ts';
+
+test('jobInvoicePrimaryAction: no invoices -> create', () => {
+  assert.deepEqual(jobInvoicePrimaryAction([]), { kind: 'create' });
+});
+
+test('jobInvoicePrimaryAction: only voided invoices -> create again (re-bill)', () => {
+  assert.deepEqual(
+    jobInvoicePrimaryAction([{ id: 'i1', status: 'VOID' }]),
+    { kind: 'create' },
+  );
+});
+
+test('jobInvoicePrimaryAction: newest live invoice is the view target', () => {
+  assert.deepEqual(
+    jobInvoicePrimaryAction([
+      { id: 'i2', status: 'UNPAID' },
+      { id: 'i1', status: 'VOID' },
+    ]),
+    { kind: 'view', invoiceId: 'i2' },
+  );
+  assert.deepEqual(
+    jobInvoicePrimaryAction([
+      { id: 'i2', status: 'VOID' },
+      { id: 'i1', status: 'PAID' },
+    ]),
+    { kind: 'view', invoiceId: 'i1' },
+  );
+});

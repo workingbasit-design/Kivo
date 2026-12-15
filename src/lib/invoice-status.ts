@@ -92,3 +92,19 @@ export function statusAfterPaymentChange(
   if (isVoidedInvoice(invoice)) return 'VOID';
   return deriveStatusFromPayments(invoice.totalCents, payments);
 }
+
+/**
+ * Primary invoice action for a completed job (2026-12-15 deep test,
+ * fix-verify): a job whose only invoices are VOID must offer "Create
+ * invoice" again — before this, the job page offered only "View
+ * invoice" (the voided one), so a voided invoice could never be
+ * re-billed from the job and a released quote deposit had nowhere to
+ * re-apply. Invoices arrive newest-first; the view target is the
+ * newest LIVE invoice.
+ */
+export function jobInvoicePrimaryAction(
+  invoices: { id: string; status: string }[],
+): { kind: 'create' } | { kind: 'view'; invoiceId: string } {
+  const live = invoices.find((inv) => inv.status !== 'VOID');
+  return live ? { kind: 'view', invoiceId: live.id } : { kind: 'create' };
+}
