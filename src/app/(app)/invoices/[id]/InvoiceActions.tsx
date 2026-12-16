@@ -251,7 +251,7 @@ export default function InvoiceActions({
                       // Network / server failure: never leave the dialog
                       // stuck on "Working…"; the error stays in the dialog.
                       setDeletePending(false);
-                      setDeleteError('Could not delete this invoice. Please try again.');
+                      setDeleteError(t(locale, 't10money.invDeleteFailed'));
                     }
                   }}
                   onClose={() => !deletePending && setConfirmingDelete(false)}

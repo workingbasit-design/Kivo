@@ -81,23 +81,35 @@ export default async function InventoryPage({
         </Card>
       )}
 
-      {parts.length === 0 ? (
+      {parts.length === 0 && !query ? (
         <Card>
           <EmptyState
             icon={<Package />}
-            title={query ? T('noResults') : T('emptyTitle')}
-            text={query ? T('noResultsDesc') : T('emptyDesc')}
+            title={T('emptyTitle')}
+            text={T('emptyDesc')}
           />
-          {!query ? (
-            <div className="flex justify-center pb-10 -mt-6">
-              <Button href="/inventory/new" variant="primary">
-                <Plus size={16} /> {T('add')}
-              </Button>
-            </div>
-          ) : null}
+          <div className="flex justify-center pb-10 -mt-6">
+            <Button href="/inventory/new" variant="primary">
+              <Plus size={16} /> {T('add')}
+            </Button>
+          </div>
         </Card>
       ) : (
-        <InventoryClient parts={serialized} locale={locale} initialQuery={query} />
+        <>
+          {/* Search stays mounted when a query matches nothing, so the
+              user can edit or clear it instead of hitting a dead end
+              (2026-12-16 Leg D P2-3). */}
+          <InventoryClient parts={serialized} locale={locale} initialQuery={query} />
+          {parts.length === 0 && (
+            <Card>
+              <EmptyState
+                icon={<Package />}
+                title={T('noResults')}
+                text={T('noResultsDesc')}
+              />
+            </Card>
+          )}
+        </>
       )}
     </div>
   );

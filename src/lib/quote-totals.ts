@@ -10,7 +10,13 @@
  * Tax is computed per line via calcTax (the same function the quote form
  * preview uses), so the stored total always equals the previewed total.
  */
-import { calcTax, totalTaxRate, type TaxLine, type TaxBreakdownLine } from './tax.ts';
+import {
+  calcTax,
+  splitStoredTax,
+  totalTaxRate,
+  type TaxLine,
+  type TaxBreakdownLine,
+} from './tax.ts';
 
 export type DiscountType = 'PERCENT' | 'AMOUNT' | null;
 
@@ -98,6 +104,53 @@ export function quoteTaxApplies(
   taxRate: number | null
 ): boolean {
   return registered || (taxType != null && taxRate != null && taxRate > 0);
+}
+
+/**
+ * Tax lines that apply to quote ADD-ONS, following the quote's own tax
+ * treatment (2026-12-16 end-user deep test, Leg B). A stored selection
+ * wins exactly as built — including a stored no-tax selection (GST 0%
+ * from the builder's "No tax" option, so no tax on add-ons either) and
+ * a tax-inclusive quote whose business has since deregistered. Legacy
+ * quotes with no stored selection fall back to the business region
+ * taxes only when the business is registered; an unregistered business
+ * charges no tax on add-ons, matching its tax-free base total.
+ */
+export function quoteAddonTaxes(
+  registered: boolean,
+  taxType: string | null,
+  taxRate: number | null,
+  fallbackTaxes: TaxLine[]
+): TaxLine[] {
+  if (taxType != null && taxRate != null) {
+    return splitStoredTax(taxType, taxRate).filter((line) => line.rate > 0);
+  }
+  return registered ? fallbackTaxes.filter((line) => line.rate > 0) : [];
+}
+
+/**
+ * Client-approved quote total with add-ons: the stored (tax-inclusive)
+ * base total + selected add-on prices + tax on those add-ons at the
+ * quote's tax treatment. Add-on prices are PRE-TAX (the converted job
+ * price is the post-discount pre-tax base + selected add-ons, and
+ * invoicing taxes the whole job price), so adding them untaxed to the
+ * tax-inclusive base understated the agreed total — $100 + 13% HST
+ * with a $20 add-on showed $133.00 but billed $135.60 (2026-12-16
+ * Leg B). The quote discount does NOT apply to add-ons, matching the
+ * converted job price. Tax is per line via calcTax, so QST is charged
+ * on the add-on price excluding GST.
+ */
+export function quoteTotalWithAddons(
+  baseTotal: number,
+  addons: { price: number; selected: boolean }[],
+  taxes: TaxLine[]
+): number {
+  const extra = round2(
+    addons.filter((a) => a.selected).reduce((sum, a) => sum + a.price, 0)
+  );
+  if (extra === 0 || taxes.length === 0) return round2(baseTotal + extra);
+  const { taxAmount } = calcTax(extra, { taxes });
+  return round2(baseTotal + extra + taxAmount);
 }
 
 export function computeQuoteTotals(

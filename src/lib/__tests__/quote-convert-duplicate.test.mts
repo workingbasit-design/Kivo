@@ -63,6 +63,15 @@ test('first conversion of an approved quote creates exactly one job and redirect
     data.notes.startsWith('Converted from quote Q-0001.'),
     `job notes must carry the canonical marker, got: ${data.notes}`
   );
+  // Add-on tax (2026-12-16 Leg B): $100 + HST base ($113 total) with a
+  // selected $20 pre-tax add-on. Job price is pre-tax $120; the agreed
+  // total in the notes must be $135.60 (tax on the add-on included),
+  // matching what invoicing the job bills — not $133.00.
+  assert.equal(data.priceCents, 12000n);
+  assert.ok(
+    data.notes.includes('Client-approved total: $135.60 (incl. tax)'),
+    `notes must carry the tax-inclusive agreed total, got: ${data.notes}`
+  );
   assert.equal(redirected?.digest, 'NEXT_REDIRECT');
   assert.equal(redirected?.url, '/jobs/job_new');
 

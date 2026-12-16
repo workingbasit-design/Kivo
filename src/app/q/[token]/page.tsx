@@ -10,7 +10,12 @@ import { formatCents, centsToDollars } from '@/lib/money';
 import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
+import {
+  quoteAddonTaxes,
+  quoteDisplayTax,
+  quoteTaxApplies,
+  quoteTotalWithAddons,
+} from '@/lib/quote-totals';
 import QuotePortalActions from '@/components/QuotePortalActions';
 import { isQuoteExpired } from '@/lib/quote-expiry';
 import PortalNotice from '@/components/PortalNotice';
@@ -123,11 +128,29 @@ export default async function QuotePortalPage({
   );
 
   const selectedAddons = quote.addons.filter((a) => a.selected);
-  // Live client total: base quote total (cents) + prices of selected add-ons.
-  // Unselected add-ons never affect the total.
-  const addonExtraCents = selectedAddons.reduce((s, a) => s + (a.priceCents ?? BigInt(0)), BigInt(0));
-  const approvedTotalCents =
-    selectedAddons.length > 0 ? quote.totalCents + addonExtraCents : quote.totalCents;
+  // Add-on prices are pre-tax: the agreed total is the tax-inclusive
+  // base + selected add-ons + tax on those add-ons at the quote's tax
+  // treatment, matching what invoicing the converted job bills
+  // (2026-12-16 Leg B: $113 base + $20 add-on showed $133, billed
+  // $135.60). Unselected add-ons never affect the total.
+  const addonTaxes = quoteAddonTaxes(
+    quote.business.gstHstRegistered,
+    quote.taxType,
+    quote.taxRate,
+    taxConfig.taxes
+  );
+  const approvedTotalCents = BigInt(
+    Math.round(
+      quoteTotalWithAddons(
+        totalDollars,
+        selectedAddons.map((a) => ({
+          price: centsToDollars(a.priceCents),
+          selected: true,
+        })),
+        addonTaxes
+      ) * 100
+    )
+  );
 
   // Deposit state: owner-set deposit amount minus completed/recorded deposits.
   const depositTarget = quote.depositAmountCents ?? BigInt(0);
@@ -237,6 +260,7 @@ export default async function QuotePortalPage({
                 selected: a.selected,
               }))}
               baseTotal={centsToDollars(quote.totalCents)}
+              addonTaxes={addonTaxes}
               currency={quote.business.currency}
               strings={{
                 addonsTitle: L('quotes.portal.addonsTitle'),

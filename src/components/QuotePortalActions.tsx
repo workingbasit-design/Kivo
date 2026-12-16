@@ -6,7 +6,8 @@ import { Check, X } from '@/components/icons';
 import { toast } from 'sonner';
 import { portalQuoteDecisionByToken } from '@/app/actions/quotes';
 import { formatMoney } from '@/lib/money';
-import { addonQuoteTotal } from '@/lib/quotes';
+import { quoteTotalWithAddons } from '@/lib/quote-totals';
+import type { TaxLine } from '@/lib/tax';
 
 export interface PortalAddon {
   id: string;
@@ -42,12 +43,15 @@ export default function QuotePortalActions({
   token,
   addons = [],
   baseTotal = 0,
+  addonTaxes = [],
   currency = 'CAD',
   strings,
 }: {
   token: string;
   addons?: PortalAddon[];
   baseTotal?: number;
+  /** Tax lines applying to add-on prices (the quote's tax treatment). */
+  addonTaxes?: TaxLine[];
   currency?: string;
   strings: QuotePortalStrings;
 }) {
@@ -62,10 +66,14 @@ export default function QuotePortalActions({
   const router = useRouter();
 
   const hasAddons = addons.length > 0;
+  // Add-on prices are pre-tax, so the agreed total includes tax on the
+  // selected add-ons at the quote's tax treatment — otherwise it
+  // understates what invoicing the converted job will bill.
   const liveTotal = hasAddons
-    ? addonQuoteTotal(
+    ? quoteTotalWithAddons(
         baseTotal,
-        addons.map((a) => ({ price: a.price, selected: selectedIds.includes(a.id) }))
+        addons.map((a) => ({ price: a.price, selected: selectedIds.includes(a.id) })),
+        addonTaxes
       )
     : baseTotal;
 

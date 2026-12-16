@@ -2,8 +2,9 @@
  * Quote add-on helpers (pure - unit-testable without a database).
  *
  * Add-ons are optional extras the client toggles on the public quote page.
- * The stored quote total is the base total; the displayed total is
- * base + selected add-on prices.
+ * Add-on prices are PRE-TAX. The client-approved (tax-inclusive) total
+ * is quoteTotalWithAddons in quote-totals.ts; addonQuoteTotal below is
+ * only for pre-tax amounts (the converted job price).
  */
 
 export interface QuoteAddonInput {
@@ -18,8 +19,9 @@ export interface ConvertibleQuoteAddon extends QuoteAddonInput {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Live client total: base quote total + prices of the selected add-ons.
- * Unselected add-ons never affect the total.
+ * Pre-tax total + prices of the selected add-ons. Unselected add-ons
+ * never affect the total. NOT for tax-inclusive display totals — use
+ * quoteTotalWithAddons (quote-totals.ts) so tax on add-ons is included.
  */
 export function addonQuoteTotal(
   baseTotal: number,

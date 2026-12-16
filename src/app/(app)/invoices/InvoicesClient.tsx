@@ -98,6 +98,7 @@ export default function InvoicesClient({
   const [newInvoiceOpen, setNewInvoiceOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<InvoiceListItem | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [voidTarget, setVoidTarget] = useState<InvoiceListItem | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voidPending, setVoidPending] = useState(false);
@@ -159,25 +160,29 @@ export default function InvoicesClient({
     if (!deleteTarget || deletePending) return;
     const target = deleteTarget;
     setDeletePending(true);
-    // Hide the row locally at once (see hiddenIds); the server action
-    // redirects to /invoices, and the revalidated list catches up.
-    setHiddenIds((prev) => new Set(prev).add(target.id));
-    setDeleteTarget(null);
+    setDeleteError(null);
     const fd = new FormData();
     fd.set('id', target.id);
-    // Never leave the Continue card pointing at this deleted invoice.
-    clearLastOpenedRecord(target.id);
     startTransition(async () => {
       try {
         // Direct call (not useActionState): deleteInvoice returns
         // { ok: true } without redirecting (Nov 20 deep test, D-4/D-5:
         // the redirect-in-useActionState path 500'd with React #441).
-        // The row is already hidden locally; the revalidation in the
-        // action refreshes the list.
-        await deleteInvoice({}, fd);
+        // Only hide the row once the server confirms — a refused
+        // delete ({ error }: non-draft, payments on file, rate limit;
+        // or the OWNER/ADMIN permission throw) keeps the row and shows
+        // the error inside the dialog (detail-page pattern).
+        const result = await deleteInvoice({}, fd);
+        if (result?.error) {
+          setDeleteError(result.error);
+          return;
+        }
+        // Never leave the Continue card pointing at this deleted invoice.
+        clearLastOpenedRecord(target.id);
+        setHiddenIds((prev) => new Set(prev).add(target.id));
+        setDeleteTarget(null);
       } catch {
-        // Network failure only — a refused delete returns { error }
-        // instead of throwing, and the row reappears on refresh.
+        setDeleteError(t(locale, 't10money.invDeleteFailed'));
       } finally {
         setDeletePending(false);
       }
@@ -382,7 +387,7 @@ export default function InvoicesClient({
                       <button
                         type="button"
                         className="ej-invoice-icon-action danger"
-                        onClick={() => setDeleteTarget(inv)}
+                        onClick={() => { setDeleteTarget(inv); setDeleteError(null); }}
                         aria-label={`${t(locale, 't10money.invDelete')} ${inv.number}`}
                       >
                         <Trash2 size={14} aria-hidden="true" />
@@ -429,8 +434,14 @@ export default function InvoicesClient({
           title={t(locale, 't10money.invDeleteTitle')}
           message={t(locale, 't10money.invDeleteMsg')}
           busy={deletePending}
+          error={deleteError}
           onConfirm={confirmDelete}
-          onClose={() => !deletePending && setDeleteTarget(null)}
+          onClose={() => {
+            if (!deletePending) {
+              setDeleteTarget(null);
+              setDeleteError(null);
+            }
+          }}
         />
       )}
 

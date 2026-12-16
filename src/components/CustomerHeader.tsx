@@ -10,25 +10,21 @@ export type CustomerNavKey = 'home' | 'directory' | 'requests' | 'saved' | 'mess
  * app keeps the existing dark-tile Logo; this variant is only for the
  * homeowner experience.)
  */
-export function CustomerLogo({ size = 36 }: { size?: number }) {
+export function CustomerLogo() {
+  // Responsive size: at 390px the FR header ("Se connecter" +
+  // "Commencer") overflowed the viewport with the desktop logo size
+  // (2026-12-16 Leg B, scrollWidth 405).
   return (
-    <span className="inline-flex items-center gap-2.5">
+    <span className="inline-flex items-center gap-2 sm:gap-2.5">
       <span
-        className="grid shrink-0 place-items-center rounded-[10px] bg-hivis"
-        style={{ width: size, height: size }}
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-hivis sm:h-9 sm:w-9"
         aria-hidden="true"
       >
-        <span
-          className="font-extrabold leading-none text-hivis-ink"
-          style={{ fontSize: size * 0.55 }}
-        >
+        <span className="text-[18px] font-extrabold leading-none text-hivis-ink sm:text-[20px]">
           E
         </span>
       </span>
-      <span
-        className="font-extrabold leading-none tracking-[-0.03em] text-ink"
-        style={{ fontSize: size * 0.62 }}
-      >
+      <span className="text-[19px] font-extrabold leading-none tracking-[-0.03em] text-ink sm:text-[22px]">
         EveryJob<span className="text-lime" aria-hidden="true">.</span>
       </span>
     </span>
@@ -63,7 +59,11 @@ export default function CustomerHeader({
   return (
     <header className="ej-header">
       <div className="ej-header-in">
-        <Link href="/customer" className="inline-flex shrink-0 items-center" aria-label="EveryJob">
+        <Link
+          href="/customer"
+          className="inline-flex shrink-0 items-center"
+          aria-label="EveryJob"
+        >
           <CustomerLogo />
         </Link>
 
@@ -105,16 +105,16 @@ export default function CustomerHeader({
             <>
               <Link
                 href="/customer/login"
-                className="inline-flex min-h-[44px] items-center rounded-full border border-line-strong bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:border-ink"
+                className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border border-line-strong bg-surface px-3 text-[13px] font-semibold text-ink transition-colors hover:border-ink sm:px-4 sm:text-sm"
               >
                 {tr('t10misc.directory.logIn')}
               </Link>
               <Link
                 href="/customer/signup"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-hivis px-4 text-sm font-bold text-hivis-ink transition-transform active:scale-[0.98]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full bg-hivis px-3 text-[13px] font-bold text-hivis-ink transition-transform active:scale-[0.98] sm:px-4 sm:text-sm"
               >
                 {tr('t10misc.directory.getStarted')}
-                <span aria-hidden="true">→</span>
+                <span aria-hidden="true" className="hidden min-[400px]:inline">→</span>
               </Link>
             </>
           )}

@@ -58,9 +58,16 @@ export const prisma = {
           customerId: 'cust_1',
           discountType: null,
           discountValue: null,
+          taxType: 'HST',
+          taxRate: 13,
           customer: { id: 'cust_1', name: 'QATEST Cust' },
+          business: {
+            gstHstRegistered: true,
+            regionCode: 'CA',
+            taxRegion: 'ON',
+          },
           lineItems: [{ qty: 1, unitPriceCents: 10000n }],
-          addons: [],
+          addons: [{ title: 'Extra', priceCents: 2000n, selected: true }],
         };
       }
       return null;

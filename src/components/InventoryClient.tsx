@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Search, Minus, Plus, AlertTriangle } from '@/components/icons';
+import { Search, Minus, Plus, AlertTriangle, X } from '@/components/icons';
 import { t, type Locale } from '@/lib/i18n';
 import { Card, StatusBadge } from '@/components/kit';
 import { adjustPartQuantity } from '@/app/actions/inventory';
@@ -96,8 +96,19 @@ export default function InventoryClient({
           }}
           placeholder={T('searchPlaceholder')}
           aria-label={T('searchPlaceholder')}
-          className="w-full rounded-xl border border-line bg-surface pl-10 pr-4 py-3 text-sm min-h-[48px] focus:outline-none focus:ring-2 focus:ring-focus/50 focus:border-ink"
+          className="w-full rounded-xl border border-line bg-surface pl-10 pr-11 py-3 text-sm min-h-[48px] focus:outline-none focus:ring-2 focus:ring-focus/50 focus:border-ink"
         />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            aria-label={T('clearSearch')}
+            title={T('clearSearch')}
+            className="absolute right-2 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+          >
+            <X size={16} />
+          </button>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

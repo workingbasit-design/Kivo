@@ -201,6 +201,7 @@ const fragment = {
       quoteDelete: 'Delete quote',
       quoteDeleteTitle: 'Delete this quote?',
       quoteDeleteMsg: 'The quote will be permanently deleted. This can’t be undone.',
+      quoteDeleteFailed: 'Could not delete this quote. Please try again.',
 
       // Invoice detail actions
       invRecordPayment: 'Record payment',
@@ -217,6 +218,7 @@ const fragment = {
       invDelete: 'Delete invoice',
       invDeleteTitle: 'Delete this invoice?',
       invDeleteMsg: 'The invoice will be permanently deleted. This can’t be undone.',
+      invDeleteFailed: 'Could not delete this invoice. Please try again.',
       // Launch-pack item 7: non-draft invoices are voided, not deleted.
       invVoid: 'Void invoice',
       invVoidTitle: 'Void this invoice?',
@@ -737,6 +739,7 @@ const fragment = {
       quoteDelete: 'Supprimer la soumission',
       quoteDeleteTitle: 'Supprimer cette soumission?',
       quoteDeleteMsg: 'La soumission sera définitivement supprimée. Cette action est irréversible.',
+      quoteDeleteFailed: 'Impossible de supprimer cette soumission. Veuillez réessayer.',
 
       // Invoice detail actions
       invRecordPayment: 'Enregistrer le paiement',
@@ -753,6 +756,7 @@ const fragment = {
       invDelete: 'Supprimer la facture',
       invDeleteTitle: 'Supprimer cette facture?',
       invDeleteMsg: 'La facture sera définitivement supprimée. Cette action est irréversible.',
+      invDeleteFailed: 'Impossible de supprimer cette facture. Veuillez réessayer.',
       // Launch-pack item 7: non-draft invoices are voided, not deleted.
       invVoid: 'Annuler la facture',
       invVoidTitle: 'Annuler cette facture?',

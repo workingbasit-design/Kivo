@@ -118,6 +118,7 @@ export default function QuotesClient({
   const [deleteTarget, setDeleteTarget] = useState<QuoteListItem | null>(null);
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   const visibleQuotes = useMemo(
@@ -223,20 +224,27 @@ export default function QuotesClient({
     if (!deleteTarget || deletePending) return;
     const target = deleteTarget;
     setDeletePending(true);
-    // Hide the row locally at once (see hiddenIds); the server action
-    // redirects to /quotes, and the revalidated list catches up.
-    setHiddenIds((prev) => new Set(prev).add(target.id));
-    setDeleteTarget(null);
+    setDeleteError(null);
     const fd = new FormData();
     fd.set('id', target.id);
-    // Never leave the Continue card pointing at this deleted quote.
-    clearLastOpenedRecord(target.id);
     startTransition(async () => {
       try {
-        await deleteQuote({}, fd);
+        // Direct call: deleteQuote returns { ok: true } on success and
+        // { error } on refusal (approved quote, rate limit); the
+        // OWNER/ADMIN permission check throws. Only hide the row once
+        // the server confirms — a refused delete keeps the row and
+        // shows the error inside the dialog (detail-page pattern).
+        const result = await deleteQuote({}, fd);
+        if (result?.error) {
+          setDeleteError(result.error);
+          return;
+        }
+        // Never leave the Continue card pointing at this deleted quote.
+        clearLastOpenedRecord(target.id);
+        setHiddenIds((prev) => new Set(prev).add(target.id));
+        setDeleteTarget(null);
       } catch {
-        // deleteQuote redirects to /quotes on success; the navigation
-        // itself is the success path, not an error to surface.
+        setDeleteError(t(locale, 't10money.quoteDeleteFailed'));
       } finally {
         setDeletePending(false);
       }
@@ -508,7 +516,7 @@ export default function QuotesClient({
                       <button
                         type="button"
                         className="ej-quote-icon-action danger"
-                        onClick={() => setDeleteTarget(q)}
+                        onClick={() => { setDeleteTarget(q); setDeleteError(null); }}
                         aria-label={`${t(locale, 'quotes.list.deleteQuote')} ${q.number}`}
                       >
                         <Trash2 size={14} aria-hidden="true" />
@@ -541,8 +549,14 @@ export default function QuotesClient({
           title={t(locale, 't10money.quoteDeleteTitle')}
           message={t(locale, 't10money.quoteDeleteMsg')}
           busy={deletePending}
+          error={deleteError}
           onConfirm={confirmDelete}
-          onClose={() => !deletePending && setDeleteTarget(null)}
+          onClose={() => {
+            if (!deletePending) {
+              setDeleteTarget(null);
+              setDeleteError(null);
+            }
+          }}
         />
       )}
 

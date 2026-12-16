@@ -136,6 +136,8 @@ export interface JobDetailVm {
   }[];
   timeEntryMembers: { id: string; name: string | null; email: string }[];
   isAdmin: boolean;
+  /** Server deleteJob is OWNER/ADMIN only — hide the action otherwise. */
+  canDeleteJob: boolean;
   selfId: string;
   /** D3a: server-gated — active job AND (assigned to me OR owner/admin). */
   canShareLocation: boolean;
@@ -249,7 +251,19 @@ export default function JobDetailClient({ vm }: { vm: JobDetailVm }) {
 
   const runDelete = () => {
     startTransition(async () => {
-      await deleteJob(vm.id);
+      try {
+        const res = await deleteJob(vm.id);
+        if (res?.error) {
+          // Refused (not found / rate limited): stay on the job and say
+          // so — never navigate away as if the delete succeeded.
+          toast.error(res.error);
+          return;
+        }
+      } catch {
+        // Role denial throws server-side; network failures too.
+        toast.error(jobsL('deleteFailed'));
+        return;
+      }
       // Never leave the Continue card pointing at this deleted job.
       clearLastOpenedRecord(vm.id);
       router.push('/jobs');
@@ -814,16 +828,18 @@ export default function JobDetailClient({ vm }: { vm: JobDetailVm }) {
           {jobsL('cancelJob')}
         </button>
       )}
-      <button
-        type="button"
-        className={cn(sheetActionClass, 'text-danger')}
-        onClick={() => {
-          setMoreOpen(false);
-          setConfirm('delete');
-        }}
-      >
-        {jobsL('deleteJob')}
-      </button>
+      {vm.canDeleteJob && (
+        <button
+          type="button"
+          className={cn(sheetActionClass, 'text-danger')}
+          onClick={() => {
+            setMoreOpen(false);
+            setConfirm('delete');
+          }}
+        >
+          {jobsL('deleteJob')}
+        </button>
+      )}
     </div>
   );
 

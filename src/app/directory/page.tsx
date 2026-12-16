@@ -259,7 +259,7 @@ export default async function DirectoryPage({
 
         {/* Filter pills */}
         <div
-          className="ej-anim-fade-up mt-5 flex flex-wrap items-center gap-2"
+          className="ej-anim-fade-up relative mt-5 flex flex-wrap items-center gap-2"
           style={{ animationDelay: '140ms' }}
         >
           <Link
@@ -287,12 +287,15 @@ export default async function DirectoryPage({
               {tr(`customer.categories.${c}`)}
             </Link>
           ))}
-          <details className="relative">
+          <details className="sm:relative">
             <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:border-line-strong [&::-webkit-details-marker]:hidden">
               {tr('t10misc.directory.more')}
               <ChevronDown className="h-4 w-4" />
             </summary>
-            <div className="absolute left-0 z-20 mt-2 min-w-[200px] rounded-2xl border border-line bg-surface p-2 shadow-kit-pop">
+            {/* Mobile: anchored to the filter bar (details is static
+                there) so the panel can never run past the viewport
+                edge when the More pill wraps near the right side. */}
+            <div className="absolute left-0 top-full z-20 mt-2 w-[200px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2 shadow-kit-pop sm:top-auto">
               {MORE_CATEGORIES.map((c) => (
                 <Link
                   key={c}
@@ -328,7 +331,7 @@ export default async function DirectoryPage({
                 {tr('t10misc.directory.sortBy').replace('{sort}', sortLabel(sortKey))}
                 <ChevronDown className="h-4 w-4" />
               </summary>
-              <div className="absolute right-0 z-20 mt-2 min-w-[200px] rounded-2xl border border-line bg-surface p-2 shadow-kit-pop">
+              <div className="absolute right-0 z-20 mt-2 w-[200px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2 shadow-kit-pop">
                 {(Object.keys(SORT_KEYS) as SortKey[]).map((key) => (
                   <Link
                     key={key}

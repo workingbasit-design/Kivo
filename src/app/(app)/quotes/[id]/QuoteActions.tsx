@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import React, { useActionState, useEffect, useRef, useState } from 'react';
 import { Send, CheckCircle2, XCircle, Undo2, Trash2, Briefcase, AlertCircle, Mail } from '@/components/icons';
 import { toast } from 'sonner';
@@ -107,10 +108,9 @@ export default function QuoteActions({
     convertQuoteToJob,
     {}
   );
-  const [deleteState, deleteAction, deletePending] = useActionState<ActionResult, FormData>(
-    deleteQuote,
-    {}
-  );
+  const router = useRouter();
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // sendQuoteEmail toasts honestly on both success and failure (the failure
@@ -119,13 +119,13 @@ export default function QuoteActions({
   useResultToast(emailState, {
     success: t(locale, 't10money.quoteEmailSent'),
   });
-  // convertQuoteToJob redirects to the new job page on success; deleteQuote
-  // redirects back to the quotes list, so they only toast on failure.
+  // convertQuoteToJob redirects to the new job page on success, so it
+  // only toasts on failure. Delete is a direct call (deleteQuote
+  // returns { ok: true }; see the confirm handler below).
   useResultToast(convertState, {});
-  useResultToast(deleteState, {});
 
   const transitions = TRANSITIONS[status] ?? [];
-  const error = emailState?.error || convertState?.error || deleteState?.error;
+  const error = emailState?.error || convertState?.error;
 
   return (
     <div className="space-y-3">
@@ -196,14 +196,36 @@ export default function QuoteActions({
             title={t(locale, 't10money.quoteDeleteTitle')}
             message={t(locale, 't10money.quoteDeleteMsg')}
             busy={deletePending}
-            onConfirm={() => {
+            error={deleteError}
+            onConfirm={async () => {
+              if (deletePending) return;
+              setDeletePending(true);
+              setDeleteError(null);
               const fd = new FormData();
               fd.append('id', id);
-              // Never leave the Continue card pointing at this deleted quote.
-              clearLastOpenedRecord(id);
-              deleteAction(fd);
+              try {
+                const result = await deleteQuote({} as ActionResult, fd);
+                if (result?.error) {
+                  setDeletePending(false);
+                  setDeleteError(result.error);
+                } else {
+                  // Never leave the Continue card pointing at this
+                  // deleted quote.
+                  clearLastOpenedRecord(id);
+                  setConfirmingDelete(false);
+                  router.push('/quotes');
+                }
+              } catch {
+                setDeletePending(false);
+                setDeleteError(t(locale, 't10money.quoteDeleteFailed'));
+              }
             }}
-            onClose={() => !deletePending && setConfirmingDelete(false)}
+            onClose={() => {
+              if (!deletePending) {
+                setConfirmingDelete(false);
+                setDeleteError(null);
+              }
+            }}
           />
         </div>
       )}

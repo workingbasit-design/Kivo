@@ -401,6 +401,7 @@ export default async function JobDetailPage({
       email: m.user.email ?? '',
     })),
     isAdmin: role === 'ADMIN',
+    canDeleteJob: role === 'OWNER' || role === 'ADMIN',
     selfId: user.id,
     canShareLocation,
     businessName: business?.name ?? '',

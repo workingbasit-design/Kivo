@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Pause, Play, Pencil, Trash2 } from '@/components/icons';
 import { toggleRecurringActive, deleteRecurring } from '@/app/actions/recurring';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { t, type Locale } from '@/lib/i18n';
 
 /**
  * Pause/resume, edit and delete buttons for one recurring job plan.
@@ -13,10 +14,13 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 export default function RecurringRowActions({
   id,
   active,
+  locale,
 }: {
   id: string;
   active: boolean;
+  locale: Locale;
 }) {
+  const T = (k: string) => t(locale, `t10work.${k}`);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -40,14 +44,16 @@ export default function RecurringRowActions({
         type="button"
         disabled={isPending}
         onClick={() => run(() => toggleRecurringActive(id))}
-        title={active ? 'Pause plan' : 'Resume plan'}
+        title={active ? T('recurPausePlan') : T('recurResumePlan')}
+        aria-label={active ? T('recurPausePlan') : T('recurResumePlan')}
         className="p-2 rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink transition-colors disabled:opacity-50"
       >
         {active ? <Pause size={15} /> : <Play size={15} />}
       </button>
       <Link
         href={`/recurring/${id}/edit`}
-        title="Edit plan"
+        title={T('recurEditPlan')}
+        aria-label={T('recurEditPlan')}
         className="p-2 rounded-lg text-ink-2 hover:bg-surface-2 hover:text-ink transition-colors"
       >
         <Pencil size={15} />
@@ -56,8 +62,8 @@ export default function RecurringRowActions({
         type="button"
         disabled={isPending}
         onClick={() => setConfirming(true)}
-        title="Delete plan"
-        aria-label="Delete recurring plan"
+        title={T('recurDeletePlan')}
+        aria-label={T('recurDeletePlanAria')}
         className="p-2 rounded-lg text-ink-2 hover:bg-danger-bg hover:text-danger transition-colors disabled:opacity-50"
       >
         <Trash2 size={15} />
@@ -65,10 +71,11 @@ export default function RecurringRowActions({
       {error && <span className="text-[11px] text-danger font-medium ml-1">{error}</span>}
       <ConfirmDialog
         open={confirming}
-        title="Delete this recurring plan?"
-        message="Jobs already created from it will be kept. This cannot be undone."
-        confirmLabel="Yes, delete plan"
-        cancelLabel="Keep"
+        locale={locale}
+        title={T('recurDeleteTitle')}
+        message={T('recurDeleteMsg')}
+        confirmLabel={T('recurDeleteConfirm')}
+        cancelLabel={T('recurDeleteKeep')}
         busy={isPending}
         onConfirm={runDelete}
         onClose={() => setConfirming(false)}

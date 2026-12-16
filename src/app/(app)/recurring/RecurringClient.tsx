@@ -169,7 +169,7 @@ export default function RecurringClient({
                     </p>
                   )}
                 </div>
-                <RecurringRowActions id={plan.id} active={plan.active} />
+                <RecurringRowActions id={plan.id} active={plan.active} locale={locale} />
               </div>
 
               <div className="mt-4 space-y-1.5 text-xs text-ink-2">

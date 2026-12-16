@@ -19,7 +19,12 @@ import {
 } from '@/lib/tax-select';
 import { QUOTE_TRANSITIONS } from '@/lib/quote-status';
 import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expiry';
-import { computeQuoteTotals, type DiscountType } from '@/lib/quote-totals';
+import {
+  computeQuoteTotals,
+  quoteAddonTaxes,
+  quoteTotalWithAddons,
+  type DiscountType,
+} from '@/lib/quote-totals';
 import { parseDiscountForm } from '@/lib/discount';
 import { parseDepositAmount } from '@/lib/quote-deposit';
 import {
@@ -800,6 +805,9 @@ export async function convertQuoteToJob(
     where: { id, businessId },
     include: {
       customer: true,
+      business: {
+        select: { gstHstRegistered: true, regionCode: true, taxRegion: true },
+      },
       lineItems: { select: { qty: true, unitPriceCents: true } },
       addons: { select: { title: true, priceCents: true, selected: true } },
     },
@@ -842,15 +850,30 @@ export async function convertQuoteToJob(
     { type: quote.discountType as DiscountType, value: quote.discountValue },
     []
   ).taxable;
+  // The agreed total preserved in the notes is what the client approved
+  // on the portal: tax-inclusive base + selected add-ons + tax on those
+  // add-ons at the quote's tax treatment (add-on prices are pre-tax,
+  // and invoicing taxes the whole converted job price).
+  const addonInputs = quote.addons.map((a) => ({
+    title: a.title,
+    price: centsToDollars(a.priceCents),
+    selected: a.selected,
+  }));
+  const agreedTotal = quoteTotalWithAddons(
+    centsToDollars(quote.totalCents),
+    addonInputs,
+    quoteAddonTaxes(
+      quote.business.gstHstRegistered,
+      quote.taxType,
+      quote.taxRate,
+      getTaxConfig(quote.business.regionCode, quote.business.taxRegion).taxes
+    )
+  );
   const { price: jobPrice, notes: jobNotes } = convertedJobDetails(
     quote.number,
     preTax,
-    quote.addons.map((a) => ({
-      title: a.title,
-      price: centsToDollars(a.priceCents),
-      selected: a.selected,
-    })),
-    centsToDollars(quote.totalCents)
+    addonInputs,
+    agreedTotal
   );
 
   const job = await prisma.job.create({
@@ -911,7 +934,12 @@ export async function deleteQuote(
     console.error('quotes: audit write failed for deleteQuote', { businessId, error: err });
   }
   revalidatePath('/quotes');
-  redirect('/quotes');
+  // Return { ok: true } instead of redirecting (same pattern as
+  // deleteInvoice): callers navigate themselves, and the list page can
+  // tell a refused delete ({ error } / permission throw) from success
+  // instead of hiding the row behind an optimistic delete that failed
+  // silently (2026-12-16 end-user deep test, Leg D P1-2).
+  return { ok: true };
 }
 
 /* ------------------------------------------------------------------ */

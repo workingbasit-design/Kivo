@@ -166,13 +166,19 @@ export default async function ExpensesPage({
         <Card>
           <EmptyState
             icon={<Receipt />}
-            title={T('empty')}
-            text={T('emptyHint')}
+            title={hasFilters ? T('emptyFiltered') : T('empty')}
+            text={hasFilters ? T('emptyFilteredHint') : T('emptyHint')}
           />
-<div className="flex justify-center pb-10 -mt-6">
-            <Button href="/expenses/new" variant="primary">
-              <Plus size={16} /> {T('new')}
-            </Button>
+          <div className="flex justify-center pb-10 -mt-6">
+            {hasFilters ? (
+              <Button href="/expenses" variant="secondary">
+                <X size={16} /> {F('clear')}
+              </Button>
+            ) : (
+              <Button href="/expenses/new" variant="primary">
+                <Plus size={16} /> {T('new')}
+              </Button>
+            )}
           </div>
         </Card>
       ) : (
