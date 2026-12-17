@@ -25,12 +25,12 @@ const stub = await import('./customer-options-jobs-stub.mjs');
 
 beforeEach(() => stub.resetStub());
 
-test('jobs list offers only the completed, uninvoiced job of this business', async () => {
+test('jobs list offers completed uninvoiced + void-only jobs of this business', async () => {
   const res = await GET(new Request('http://localhost/api/customers/options'));
   assert.equal(res.status, 200);
   assert.deepEqual(
     res.data.jobs.map((j) => j.id),
-    ['job-1']
+    ['job-1', 'job-5'] // job-5's only invoice is VOID: re-billable
   );
 });
 
@@ -39,12 +39,12 @@ test('the jobs query scopes by business and excludes already-invoiced jobs', asy
   const where = stub.calls.jobFindMany[0];
   assert.equal(where.businessId, 'biz-1');
   assert.equal(where.status, 'COMPLETED');
-  assert.ok(where.invoices && 'none' in where.invoices, 'invoices: { none: {} } filter present');
+  assert.deepEqual(where.invoices, { none: { businessId: 'biz-1', status: { not: 'VOID' } } });
 });
 
 test('offered jobs carry no priceCents (BigInt would break JSON)', async () => {
   const res = await GET(new Request('http://localhost/api/customers/options'));
-  assert.equal(res.data.jobs.length, 1);
+  assert.equal(res.data.jobs.length, 2);
   assert.deepEqual(Object.keys(res.data.jobs[0]).sort(), ['customerId', 'date', 'id', 'title']);
 });
 

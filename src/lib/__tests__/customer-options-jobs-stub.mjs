@@ -32,20 +32,31 @@ const PROPERTIES = [
   { id: 'prop-1', customerId: 'cus-1', label: 'Home', address: '1 Main St', province: 'ON', businessId: 'biz-1' },
 ];
 
-// invoiceIds models the Job.invoices relation: a job with any entry here
-// already has a linked invoice and must NOT be offered as linkable.
+// invoices models the Job.invoices relation: a job with any NON-VOID
+// entry already has a live linked invoice and must NOT be offered as
+// linkable; a void-only job is re-billable and MUST be offered
+// (2026-12-17 D2 same-class).
 const JOBS = [
-  { id: 'job-1', customerId: 'cus-1', title: 'Completed, uninvoiced', date: new Date('2026-11-08T00:00:00Z'), businessId: 'biz-1', status: 'COMPLETED', invoiceIds: [] },
-  { id: 'job-2', customerId: 'cus-1', title: 'Completed, already invoiced', date: new Date('2026-11-07T00:00:00Z'), businessId: 'biz-1', status: 'COMPLETED', invoiceIds: ['inv-9'] },
-  { id: 'job-3', customerId: 'cus-1', title: 'Scheduled, uninvoiced', date: new Date('2026-11-08T00:00:00Z'), businessId: 'biz-1', status: 'SCHEDULED', invoiceIds: [] },
-  { id: 'job-4', customerId: 'cus-2', title: 'Other business completed', date: new Date('2026-11-08T00:00:00Z'), businessId: 'biz-2', status: 'COMPLETED', invoiceIds: [] },
+  { id: 'job-1', customerId: 'cus-1', title: 'Completed, uninvoiced', date: new Date('2026-11-08T00:00:00Z'), businessId: 'biz-1', status: 'COMPLETED', invoices: [] },
+  { id: 'job-2', customerId: 'cus-1', title: 'Completed, already invoiced', date: new Date('2026-11-07T00:00:00Z'), businessId: 'biz-1', status: 'COMPLETED', invoices: [{ id: 'inv-9', businessId: 'biz-1', status: 'UNPAID' }] },
+  { id: 'job-3', customerId: 'cus-1', title: 'Scheduled, uninvoiced', date: new Date('2026-11-08T00:00:00Z'), businessId: 'biz-1', status: 'SCHEDULED', invoices: [] },
+  { id: 'job-4', customerId: 'cus-2', title: 'Other business completed', date: new Date('2026-11-08T00:00:00Z'), businessId: 'biz-2', status: 'COMPLETED', invoices: [] },
+  { id: 'job-5', customerId: 'cus-1', title: 'Completed, void-only invoice', date: new Date('2026-11-06T00:00:00Z'), businessId: 'biz-1', status: 'COMPLETED', invoices: [{ id: 'inv-v', businessId: 'biz-1', status: 'VOID' }] },
 ];
 
 function applyJobWhere(where) {
   return JOBS.filter((j) => {
     if (where.businessId && j.businessId !== where.businessId) return false;
     if (where.status && j.status !== where.status) return false;
-    if (where.invoices && 'none' in where.invoices && j.invoiceIds.length > 0) return false;
+    if (where.invoices && 'none' in where.invoices) {
+      const none = where.invoices.none ?? {};
+      const blocked = j.invoices.some(
+        (inv) =>
+          (!none.businessId || inv.businessId === none.businessId) &&
+          !(none.status && 'not' in none.status && inv.status === none.status.not)
+      );
+      if (blocked) return false;
+    }
     return true;
   });
 }

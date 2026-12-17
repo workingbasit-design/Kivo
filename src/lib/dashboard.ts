@@ -182,12 +182,12 @@ export async function getDashboardStats(
     }),
     prisma.lead.count({ where: { businessId, status: 'NEW' } }),
     prisma.customer.count({ where: { businessId, archivedAt: null } }),
-    // Ready to invoice: completed jobs with no invoice yet.
+    // Ready to invoice: completed jobs with no non-void invoice yet (void-only is re-billable).
     prisma.job.findMany({
       where: {
         businessId,
         status: 'COMPLETED',
-        invoices: { none: {} },
+        invoices: { none: { businessId, status: { not: 'VOID' } } },
       },
       select: {
         id: true,

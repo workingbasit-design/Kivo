@@ -52,7 +52,7 @@ test('Tier B: dashboard money sums are DB aggregates, not sums over rows', () =>
   const src = read('src/lib/dashboard-sections.ts');
   // getHeaderSummary ready-to-invoice: aggregate, not a row sum.
   assert.ok(
-    src.includes('prisma.job.aggregate({\n    where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: {} } },'),
+    src.includes('prisma.job.aggregate({\n    where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: { businessId, status: { not: "VOID" } } } },'),
     'header ready-to-invoice is a job aggregate',
   );
   assert.ok(!src.includes('ready.reduce('), 'header no longer sums fetched rows');

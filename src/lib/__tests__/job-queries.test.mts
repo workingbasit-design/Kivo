@@ -56,7 +56,7 @@ function matchCond(value: unknown, cond: unknown): boolean {
     if ('in' in c) return (c.in as unknown[]).includes(value);
     if ('notIn' in c) return !(c.notIn as unknown[]).includes(value);
     if ('not' in c) return !matchCond(value, c.not);
-    if ('none' in c) return Array.isArray(value) && value.length === 0;
+    if ('none' in c) return Array.isArray(value) && !value.some((r) => matchWhere(r as Row, c.none as Row));
     if ('some' in c) return Array.isArray(value) && value.some((r) => matchWhere(r as Row, c.some as Row));
     if ('gte' in c || 'lte' in c || 'gt' in c || 'lt' in c) {
       if (value == null) return false;
@@ -198,6 +198,18 @@ test('getJobCounts: completed job without invoice counts as uninvoiced', async (
   assert.equal(counts.completed, 2);
   assert.equal(counts.uninvoiced, 1);
   assert.equal(counts.late, 0); // COMPLETED jobs are never late
+});
+
+test('void-only completed job is uninvoiced + ready-to-invoice again (2026-12-17 D2 same-class)', async () => {
+  const jobs = [
+    { id: 'j-voidonly', status: 'COMPLETED', date: D('2026-10-12T16:00:00Z'), price: 150, priceCents: 15000n, invoices: [{ id: 'inv-v', businessId: 'biz-1', status: 'VOID' }] },
+    { id: 'j-rebilled', status: 'COMPLETED', date: D('2026-10-11T16:00:00Z'), price: 250, priceCents: 25000n, invoices: [{ id: 'inv-v2', businessId: 'biz-1', status: 'VOID' }, { id: 'inv-live', businessId: 'biz-1', status: 'UNPAID' }] },
+  ];
+  const db = makeDb({ jobs });
+  const counts = await getJobCounts('biz-1', { now: NOW, timezone: 'America/Toronto', db });
+  assert.equal(counts.uninvoiced, 1); // only the void-only job
+  const summary = await getMoneySummary('biz-1', { db });
+  assert.equal(summary.readyToInvoice, 150);
 });
 
 test('getJobsInRange: includes past (Late), today, future; excludes no-date', async () => {

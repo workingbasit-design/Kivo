@@ -37,13 +37,13 @@ export async function GET(req: Request) {
     orderBy: [{ label: 'asc' }],
     take: LIST_MAX_SIZE,
   });
-  // 2026-11-08 deep test: completed jobs with no LINKED invoice, for the
+  // 2026-11-08 deep test: completed jobs with no LINKED non-void invoice (a void-only job is re-billable), for the
   // invoice form's "Link to job" picker. A standalone invoice created for
   // such a job used to stay unlinked, so batch invoicing billed the same
   // work a second time (the batch list only excludes jobs with a linked
   // invoice). Tenant-scoped, filtered client-side by the selected customer.
   const jobs = await prisma.job.findMany({
-    where: { businessId, status: 'COMPLETED', invoices: { none: {} } },
+    where: { businessId, status: 'COMPLETED', invoices: { none: { businessId, status: { not: 'VOID' } } } },
     // No priceCents here: it is a BigInt and would break JSON serialization.
     select: { id: true, customerId: true, title: true, date: true },
     orderBy: [{ date: 'desc' }],

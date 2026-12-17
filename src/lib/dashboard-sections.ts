@@ -316,7 +316,7 @@ export async function getHeaderSummary(
   // P1.0-D Tier B: ready-to-invoice is a money sum — a DB aggregate, not
   // a sum over fetched rows (which would understate past the cap).
   const ready = await prisma.job.aggregate({
-    where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: {} } },
+    where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: { businessId, status: { not: "VOID" } } } },
     _sum: { priceCents: true },
   });
   return {
@@ -527,7 +527,7 @@ export async function getKeyNumbers(
       take: LIST_MAX_SIZE,
     }),
     prisma.job.findMany({
-      where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: {} } },
+      where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: { businessId, status: { not: "VOID" } } } },
       select: { priceCents: true, customer: { select: { name: true } } },
       orderBy: { updatedAt: "desc" },
       take: 50,
@@ -704,7 +704,7 @@ export async function getMoneyPipeline(businessId: string): Promise<MoneyPipelin
       _count: { _all: true },
     }),
     prisma.job.aggregate({
-      where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: {} } },
+      where: { businessId, archivedAt: null, status: "COMPLETED", invoices: { none: { businessId, status: { not: "VOID" } } } },
       _sum: { priceCents: true },
       _count: { _all: true },
     }),

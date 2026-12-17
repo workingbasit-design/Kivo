@@ -43,3 +43,25 @@ test('D4: any collected money blocks invoice void', () => {
 test('D4: zero collected (unpaid, or payments voided first) allows void', () => {
   assert.equal(invoiceVoidCollectedBlock(BigInt(0)), null);
 });
+
+test('D2 same-class: no ready-to-invoice query uses bare invoices:{none:{}}', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const files = [
+    'src/app/api/customers/options/route.ts',
+    'src/lib/dashboard-sections.ts',
+    'src/lib/job-queries.ts',
+    'src/lib/dashboard.ts',
+    'src/app/actions/batch-invoicing.ts',
+  ];
+  for (const rel of files) {
+    const src = readFileSync(join(root, rel), 'utf8');
+    assert.ok(!src.includes('invoices: { none: {} }'), `${rel}: void-only jobs must stay ready-to-invoice`);
+    assert.ok(
+      /invoices: \{ none: \{ businessId, status: \{ not: ['"]VOID['"] \} \} \}/.test(src),
+      `${rel}: tenant-scoped non-VOID none filter present`
+    );
+  }
+});

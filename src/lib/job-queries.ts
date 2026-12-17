@@ -105,7 +105,7 @@ export async function getJobCounts(
       _count: { _all: true },
     }),
     db.job.count({
-      where: { businessId, status: 'COMPLETED', invoices: { none: {} } },
+      where: { businessId, status: 'COMPLETED', invoices: { none: { businessId, status: { not: 'VOID' } } } },
     }),
     db.job.count({
       where: {
@@ -159,7 +159,7 @@ export async function getMoneySummary(
       where: { businessId, status: 'PARTIALLY PAID', voidedAt: null },
     }),
     db.job.aggregate({
-      where: { businessId, status: 'COMPLETED', invoices: { none: {} } },
+      where: { businessId, status: 'COMPLETED', invoices: { none: { businessId, status: { not: 'VOID' } } } },
       _sum: { priceCents: true },
     }),
     db.quote.count({
