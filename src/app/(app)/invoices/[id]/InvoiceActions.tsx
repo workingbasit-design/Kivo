@@ -208,8 +208,10 @@ export default function InvoiceActions({
         </form>
 
         {/* Launch-pack item 7: DRAFT invoices are hard-deleted; every other
-            live status (SENT / PARTIALLY_PAID / PAID) is voided with a
-            reason. VOID invoices show neither. */}
+            live status is voided with a reason. VOID invoices show
+            neither. D4 (2026-12-17): with money collected the void is
+            blocked — explain instead of offering a silent income wipe;
+            voiding each payment below re-opens the void. */}
         {status !== 'VOID' && (
           <div className="ml-auto">
             {status === 'DRAFT' ? (
@@ -257,6 +259,10 @@ export default function InvoiceActions({
                   onClose={() => !deletePending && setConfirmingDelete(false)}
                 />
               </>
+            ) : payments.some((pay) => pay.status === 'COMPLETED') ? (
+              <p className="max-w-xs text-right text-[11px] font-semibold text-warn-text">
+                {t(locale, 't10money.invVoidBlockedCollected')}
+              </p>
             ) : (
               <VoidInvoiceButton id={id} locale={locale} />
             )}

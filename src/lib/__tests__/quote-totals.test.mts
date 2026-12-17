@@ -230,21 +230,22 @@ test('quoteDisplayTax + quoteTaxApplies: unregistered business with no stored ta
  * the whole job price. The client-approved total must therefore
  * include tax on the add-ons, or it understates what will be billed. */
 
-test('quoteTotalWithAddons: ON HST is charged on the add-on (Leg B case)', () => {
-  // $100 + 13% HST = $113 base; $20 add-on. Shown/agreed must be
-  // $135.60 (what invoicing the $120 job price bills), not $133.00.
+test('quoteTotalWithAddons: ON HST on base+add-on (Leg B case)', () => {
+  // Pre-tax base $100 + $20 add-on = $120, HST 13% = $15.60.
+  // Shown/agreed must be $135.60 (what invoicing the $120 job price
+  // bills), not $133.00.
   const taxes = quoteAddonTaxes(true, 'HST', 13, [{ name: 'HST', rate: 13 }]);
   assert.deepEqual(taxes, [{ name: 'HST', rate: 13 }]);
   assert.equal(
-    quoteTotalWithAddons(113, [{ price: 20, selected: true }], taxes),
+    quoteTotalWithAddons(100, [{ price: 20, selected: true }], taxes),
     135.6
   );
 });
 
-test('quoteTotalWithAddons: QC GST + QST on the add-on, QST excluding GST', () => {
-  // $200 + GST $10 + QST $19.95 = $229.95 base; $20 add-on taxed
-  // GST $1.00 + QST $2.00 (9.975% of $20, GST excluded) = $252.95,
-  // matching an invoice on the $220 converted job price.
+test('quoteTotalWithAddons: QC GST + QST on base+add-on, QST excluding GST', () => {
+  // Pre-tax base $200 + $20 add-on = $220; GST $11.00 + QST $21.95
+  // (9.975% of $220, GST excluded) = $252.95, matching an invoice on
+  // the $220 converted job price.
   const taxes = quoteAddonTaxes(true, 'GST+QST', 14.975, [
     { name: 'GST', rate: 5 },
     { name: 'QST', rate: 9.975 },
@@ -254,9 +255,25 @@ test('quoteTotalWithAddons: QC GST + QST on the add-on, QST excluding GST', () =
     { name: 'QST', rate: 9.975 },
   ]);
   assert.equal(
-    quoteTotalWithAddons(229.95, [{ price: 20, selected: true }], taxes),
+    quoteTotalWithAddons(200, [{ price: 20, selected: true }], taxes),
     252.95
   );
+});
+
+test('quoteTotalWithAddons: QC $100 + $20 add-on is $137.97, not $137.98 (D3)', () => {
+  // 2026-12-17 tester: taxing the add-on separately (base tax $14.98 +
+  // add-on GST $1.00/QST $2.00) showed $137.98 on the public page
+  // while the invoice on $120 was $137.97 (GST $6.00 + QST $11.97).
+  const taxes = quoteAddonTaxes(true, 'GST+QST', 14.975, [
+    { name: 'GST', rate: 5 },
+    { name: 'QST', rate: 9.975 },
+  ]);
+  assert.equal(
+    quoteTotalWithAddons(100, [{ price: 20, selected: true }], taxes),
+    137.97
+  );
+  // Backed-out taxable from the stored $114.98 base total is $100.00.
+  assert.equal(quoteDisplayTax(114.98, taxes, true).taxable, 100);
 });
 
 test('quoteTotalWithAddons: no-tax quote adds the add-on untaxed', () => {
@@ -270,7 +287,7 @@ test('quoteTotalWithAddons: no-tax quote adds the add-on untaxed', () => {
 test('quoteTotalWithAddons: unselected add-ons never affect the total', () => {
   assert.equal(
     quoteTotalWithAddons(
-      113,
+      100,
       [
         { price: 20, selected: false },
         { price: 10, selected: true },
@@ -279,7 +296,7 @@ test('quoteTotalWithAddons: unselected add-ons never affect the total', () => {
     ),
     124.3
   );
-  assert.equal(quoteTotalWithAddons(113, [], [{ name: 'HST', rate: 13 }]), 113);
+  assert.equal(quoteTotalWithAddons(100, [], [{ name: 'HST', rate: 13 }]), 113);
 });
 
 test('quoteTotalWithAddons: quote discount does not apply to add-ons', () => {
@@ -293,7 +310,7 @@ test('quoteTotalWithAddons: quote discount does not apply to add-ons', () => {
   );
   assert.equal(base.total, 203.4);
   assert.equal(
-    quoteTotalWithAddons(base.total, [{ price: 20, selected: true }], [
+    quoteTotalWithAddons(base.taxable, [{ price: 20, selected: true }], [
       { name: 'HST', rate: 13 },
     ]),
     226

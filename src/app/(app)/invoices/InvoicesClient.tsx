@@ -393,7 +393,8 @@ export default function InvoicesClient({
                         <Trash2 size={14} aria-hidden="true" />
                       </button>
                     )}
-                    {inv.status !== 'DRAFT' && inv.status !== 'VOID' && (
+                    {/* D4: no void offer while money is collected; detail page explains. */}
+                    {inv.status !== 'DRAFT' && inv.status !== 'VOID' && paid <= 0 && (
                       <button
                         type="button"
                         className="ej-invoice-icon-action danger"

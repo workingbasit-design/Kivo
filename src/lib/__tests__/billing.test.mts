@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   buildBatchPreview,
   excludeInvoicedJobs,
+  jobIsUninvoiced,
   validateMilestoneInput,
 } from '../billing.ts';
 import fragment from '../i18n/fragments/billing.ts';
@@ -175,4 +176,20 @@ test('validation error keys resolve to real en/fr strings in the fragment', () =
     assert.ok(fr && typeof fr === 'string' && fr.length > 0, `fr ${k}`);
     assert.notEqual(en, fr, `${k} should be translated, not copied`);
   }
+});
+
+test('excludeInvoicedJobs: voided-only job returns to batch (D2)', () => {
+  // 2026-12-17 tester: batch-invoiced job, invoice voided, job absent
+  // from /invoices/batch while the job page offered Create invoice.
+  const jobs = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  const out = excludeInvoicedJobs(jobs, [
+    { jobId: 'a', status: 'VOID' },
+    { jobId: 'b', status: 'VOID' },
+    { jobId: 'b', status: 'UNPAID' }, // re-billed live: excluded again
+    { jobId: 'c', status: 'PAID' },
+  ]);
+  assert.deepEqual(out, [{ id: 'a' }]);
+  assert.equal(jobIsUninvoiced([]), true);
+  assert.equal(jobIsUninvoiced([{ status: 'VOID' }]), true);
+  assert.equal(jobIsUninvoiced([{ status: 'VOID' }, { status: 'UNPAID' }]), false);
 });

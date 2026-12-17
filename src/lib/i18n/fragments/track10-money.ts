@@ -229,6 +229,8 @@ const fragment = {
       invVoidReasonShort: 'Please give a reason of at least 10 characters.',
       invVoiding: 'Voiding…',
       invVoided: 'Invoice voided',
+      invVoidBlockedCollected:
+        'Payments are collected on this invoice, so it cannot be voided yet. Void each recorded payment first, then void the invoice.',
       invVoidPayment: 'Void payment',
       invVoidPaymentSection: 'Void a recorded payment',
       invVoidPaymentTitle: 'Void this payment?',
@@ -767,6 +769,8 @@ const fragment = {
       invVoidReasonShort: 'Veuillez fournir un motif d’au moins 10 caractères.',
       invVoiding: 'Annulation…',
       invVoided: 'Facture annulée',
+      invVoidBlockedCollected:
+        'Des paiements ont été encaissés sur cette facture, elle ne peut donc pas encore être annulée. Annulez d’abord chaque paiement enregistré, puis annulez la facture.',
       invVoidPayment: 'Annuler le paiement',
       invVoidPaymentSection: 'Annuler un paiement enregistré',
       invVoidPaymentTitle: 'Annuler ce paiement?',

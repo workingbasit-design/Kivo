@@ -59,17 +59,27 @@ export function buildBatchPreview(jobs: BatchJobInput[]): BatchPreviewRow[] {
 
 /**
  * Pure "still uninvoiced" filter for batch preview: drop jobs that already
- * have an invoice row. The server passes the invoice rows it found; callers
- * with no invoices can pass an empty array.
+ * have a LIVE invoice row. A job whose only invoices are VOID is
+ * uninvoiced again (2026-12-17 tester D2 — the job page already offered
+ * Create invoice, batch must agree). The server passes the invoice rows
+ * it found; callers with no invoices can pass an empty array.
  */
 export function excludeInvoicedJobs<T extends { id: string }>(
   jobs: T[],
-  invoices: { jobId: string | null }[]
+  invoices: { jobId: string | null; status?: string }[]
 ): T[] {
   const invoiced = new Set(
-    invoices.map((i) => i.jobId).filter((id): id is string => !!id)
+    invoices
+      .filter((i) => i.status !== 'VOID')
+      .map((i) => i.jobId)
+      .filter((id): id is string => !!id)
   );
   return jobs.filter((j) => !invoiced.has(j.id));
+}
+
+/** True when a job has no live (non-VOID) invoice — batch-eligible. */
+export function jobIsUninvoiced(invoices: { status: string }[]): boolean {
+  return invoices.every((i) => i.status === 'VOID');
 }
 
 export type MilestoneInput = {

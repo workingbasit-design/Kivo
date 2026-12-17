@@ -6,6 +6,36 @@
  * and must not exceed the quote total (server-computed).
  */
 
+export type QuoteDepositBlock = 'DECLINED' | 'EXPIRED';
+
+/**
+ * Whether recording a deposit must be blocked (2026-12-17 tester D1):
+ * a DECLINED quote is dead, and a DRAFT/SENT quote past its valid-until
+ * date must be re-dated/re-sent first. APPROVED quotes stay collectible
+ * even past expiresAt (the client already agreed; expiry only gates
+ * acceptance). No EXPIRED status is invented — this is a deposit guard.
+ */
+export function quoteDepositBlock(
+  quote: { status: string; expiresAt: Date | null | undefined },
+  now: Date = new Date()
+): QuoteDepositBlock | null {
+  if (quote.status === 'DECLINED') return 'DECLINED';
+  if (
+    (quote.status === 'DRAFT' || quote.status === 'SENT') &&
+    quote.expiresAt != null &&
+    now.getTime() > quote.expiresAt.getTime()
+  ) {
+    return 'EXPIRED';
+  }
+  return null;
+}
+
+export function quoteDepositBlockError(block: QuoteDepositBlock): string {
+  return block === 'DECLINED'
+    ? 'This quote was declined, so a deposit cannot be recorded on it.'
+    : 'This quote has expired. Pick a new valid-until date before recording a deposit.';
+}
+
 /** Parse an optional deposit amount against the server-computed quote total. */
 export function parseDepositAmount(
   raw: string | null | undefined,

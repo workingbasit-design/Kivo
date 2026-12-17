@@ -129,28 +129,33 @@ export function quoteAddonTaxes(
 }
 
 /**
- * Client-approved quote total with add-ons: the stored (tax-inclusive)
- * base total + selected add-on prices + tax on those add-ons at the
- * quote's tax treatment. Add-on prices are PRE-TAX (the converted job
- * price is the post-discount pre-tax base + selected add-ons, and
- * invoicing taxes the whole job price), so adding them untaxed to the
- * tax-inclusive base understated the agreed total — $100 + 13% HST
- * with a $20 add-on showed $133.00 but billed $135.60 (2026-12-16
- * Leg B). The quote discount does NOT apply to add-ons, matching the
- * converted job price. Tax is per line via calcTax, so QST is charged
- * on the add-on price excluding GST.
+ * Client-approved quote total with add-ons. `baseTaxable` is the
+ * PRE-TAX, post-discount base (quoteDisplayTax().taxable, or the exact
+ * line-item taxable at conversion); add-on prices are also pre-tax and
+ * the quote discount does NOT apply to them, matching the converted
+ * job price. Tax is computed ONCE on (baseTaxable + selected add-ons)
+ * via calcTax — exactly how invoicing the converted job taxes the
+ * whole job price.
+ *
+ * Taxing the add-on separately and adding it to the tax-inclusive base
+ * rounded each piece on its own and drifted 1¢ in multi-tax provinces
+ * (2026-12-17 tester D3: QC $100 base + $20 add-on showed $137.98 —
+ * base tax $14.98 + add-on tax $3.00, QST $2.00 on $20 — while the
+ * invoice on $120 is $137.97, QST $11.97). QST stays on the price
+ * excluding GST (calcTax per line).
  */
 export function quoteTotalWithAddons(
-  baseTotal: number,
+  baseTaxable: number,
   addons: { price: number; selected: boolean }[],
   taxes: TaxLine[]
 ): number {
   const extra = round2(
     addons.filter((a) => a.selected).reduce((sum, a) => sum + a.price, 0)
   );
-  if (extra === 0 || taxes.length === 0) return round2(baseTotal + extra);
-  const { taxAmount } = calcTax(extra, { taxes });
-  return round2(baseTotal + extra + taxAmount);
+  const taxable = round2(baseTaxable + extra);
+  if (taxes.length === 0) return taxable;
+  const { taxAmount } = calcTax(taxable, { taxes });
+  return round2(taxable + taxAmount);
 }
 
 export function computeQuoteTotals(

@@ -142,7 +142,7 @@ export default async function QuotePortalPage({
   const approvedTotalCents = BigInt(
     Math.round(
       quoteTotalWithAddons(
-        totalDollars,
+        subtotal,
         selectedAddons.map((a) => ({
           price: centsToDollars(a.priceCents),
           selected: true,
@@ -260,6 +260,7 @@ export default async function QuotePortalPage({
                 selected: a.selected,
               }))}
               baseTotal={centsToDollars(quote.totalCents)}
+              baseTaxable={subtotal}
               addonTaxes={addonTaxes}
               currency={quote.business.currency}
               strings={{

@@ -42,6 +42,10 @@ const fragment = {
         empty: 'No recorded deposits yet.',
         recorded: 'Deposit recorded.',
         remaining: 'remaining',
+        blockedDeclined:
+          'This quote was declined, so a deposit cannot be recorded on it.',
+        blockedExpired:
+          'This quote has expired. Pick a new valid-until date before recording a deposit.',
       },
       errors: {
         tooMany: 'Too many requests. Please wait a moment and try again.',
@@ -94,6 +98,10 @@ const fragment = {
         empty: 'Aucun acompte enregistré.',
         recorded: 'Acompte enregistré.',
         remaining: 'restant',
+        blockedDeclined:
+          'Ce devis a été refusé, aucun acompte ne peut donc y être enregistré.',
+        blockedExpired:
+          'Ce devis a expiré. Choisissez une nouvelle date de validité avant d’enregistrer un acompte.',
       },
       errors: {
         tooMany: 'Trop de requêtes. Patientez un moment et réessayez.',

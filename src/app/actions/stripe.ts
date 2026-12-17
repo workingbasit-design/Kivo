@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { clientIpFromHeaders } from '@/lib/client-ip';
 import { centsToDollars, dollarsToCents, formatCents } from '@/lib/money';
+import { quoteDepositBlock, quoteDepositBlockError } from '@/lib/quote-deposit';
 
 export type ActionResult = { error?: string; ok?: boolean };
 
@@ -151,9 +152,14 @@ export async function setQuoteDepositAction(
   const raw = String(formData.get('depositAmount') ?? '').trim();
   const quote = await prisma.quote.findFirst({
     where: { id: quoteId, businessId },
-    select: { id: true, totalCents: true },
+    select: { id: true, totalCents: true, status: true, expiresAt: true },
   });
   if (!quote) return { error: 'Quote not found.' };
+  if (raw !== '') {
+    // D1: no deposit target on a declined/expired quote (clearing stays allowed).
+    const block = quoteDepositBlock(quote);
+    if (block) return { error: quoteDepositBlockError(block) };
+  }
   if (raw === '') {
     await prisma.quote.update({ where: { id: quoteId, businessId }, data: { depositAmountCents: null } });
   } else {
@@ -209,6 +215,9 @@ export async function recordManualQuoteDepositAction(
     include: { deposits: { where: { status: 'COMPLETED' }, select: { amountCents: true } } },
   });
   if (!quote) return { error: 'Quote not found.' };
+  // D1 (2026-12-17 tester): declined / expired quotes take no deposits.
+  const depositBlock = quoteDepositBlock(quote);
+  if (depositBlock) return { error: quoteDepositBlockError(depositBlock) };
   const alreadyPaidCents = quote.deposits.reduce((s, d) => s + d.amountCents, BigInt(0));
   const requestedCents = quote.depositAmountCents ?? quote.totalCents;
   if (alreadyPaidCents + depositCents > requestedCents) {

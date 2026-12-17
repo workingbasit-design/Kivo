@@ -22,11 +22,12 @@ import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expi
 import {
   computeQuoteTotals,
   quoteAddonTaxes,
+  quoteDisplayTax,
   quoteTotalWithAddons,
   type DiscountType,
 } from '@/lib/quote-totals';
 import { parseDiscountForm } from '@/lib/discount';
-import { parseDepositAmount } from '@/lib/quote-deposit';
+import { parseDepositAmount, quoteDepositBlock, quoteDepositBlockError } from '@/lib/quote-deposit';
 import {
   getActiveShareToken,
   shareLinkStateFromRecord,
@@ -516,6 +517,9 @@ export async function recordQuoteDeposit(
   const quoteId = String(formData.get('quoteId') ?? '');
   const quote = await ownedQuote(businessId, quoteId);
   if (!quote) return { error: 'Quote not found.' };
+  // D1 (2026-12-17 tester): declined / expired quotes take no deposits.
+  const depositBlock = quoteDepositBlock(quote);
+  if (depositBlock) return { error: quoteDepositBlockError(depositBlock) };
 
   const amount = Math.round(Number(formData.get('amount')) * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -859,16 +863,34 @@ export async function convertQuoteToJob(
     price: centsToDollars(a.priceCents),
     selected: a.selected,
   }));
-  const agreedTotal = quoteTotalWithAddons(
-    centsToDollars(quote.totalCents),
-    addonInputs,
-    quoteAddonTaxes(
-      quote.business.gstHstRegistered,
-      quote.taxType,
-      quote.taxRate,
-      getTaxConfig(quote.business.regionCode, quote.business.taxRegion).taxes
-    )
-  );
+  // Tax once on (pre-tax base + selected add-ons) so the agreed total
+  // in the job notes equals the eventual invoice to the cent (QC
+  // $137.97, not $137.98 — 2026-12-17 tester D3). Legacy quotes with
+  // no line items have no exact preTax; fall back to the stored total
+  // when nothing is selected, else the backed-out taxable.
+  const agreedTotal = addonInputs.some((a) => a.selected)
+    ? quoteTotalWithAddons(
+        quote.lineItems.length > 0
+          ? preTax
+          : quoteDisplayTax(
+              centsToDollars(quote.totalCents),
+              quoteAddonTaxes(
+                quote.business.gstHstRegistered,
+                quote.taxType,
+                quote.taxRate,
+                getTaxConfig(quote.business.regionCode, quote.business.taxRegion).taxes
+              ),
+              true
+            ).taxable,
+        addonInputs,
+        quoteAddonTaxes(
+          quote.business.gstHstRegistered,
+          quote.taxType,
+          quote.taxRate,
+          getTaxConfig(quote.business.regionCode, quote.business.taxRegion).taxes
+        )
+      )
+    : centsToDollars(quote.totalCents);
   const { price: jobPrice, notes: jobNotes } = convertedJobDetails(
     quote.number,
     preTax,

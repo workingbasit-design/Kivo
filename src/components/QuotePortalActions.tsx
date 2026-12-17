@@ -43,6 +43,7 @@ export default function QuotePortalActions({
   token,
   addons = [],
   baseTotal = 0,
+  baseTaxable = 0,
   addonTaxes = [],
   currency = 'CAD',
   strings,
@@ -50,6 +51,8 @@ export default function QuotePortalActions({
   token: string;
   addons?: PortalAddon[];
   baseTotal?: number;
+  /** Pre-tax post-discount base; add-on tax is computed on base+add-ons. */
+  baseTaxable?: number;
   /** Tax lines applying to add-on prices (the quote's tax treatment). */
   addonTaxes?: TaxLine[];
   currency?: string;
@@ -69,13 +72,18 @@ export default function QuotePortalActions({
   // Add-on prices are pre-tax, so the agreed total includes tax on the
   // selected add-ons at the quote's tax treatment — otherwise it
   // understates what invoicing the converted job will bill.
-  const liveTotal = hasAddons
-    ? quoteTotalWithAddons(
-        baseTotal,
-        addons.map((a) => ({ price: a.price, selected: selectedIds.includes(a.id) })),
-        addonTaxes
-      )
-    : baseTotal;
+  // Tax once on (pre-tax base + selected add-ons), matching the invoice
+  // on the converted job — taxing the add-on alone drifted 1¢ in QC
+  // ($137.98 shown vs $137.97 billed, 2026-12-17 tester D3). With
+  // nothing selected the stored base total stands exactly as quoted.
+  const liveTotal =
+    hasAddons && selectedIds.length > 0
+      ? quoteTotalWithAddons(
+          baseTaxable,
+          addons.map((a) => ({ price: a.price, selected: selectedIds.includes(a.id) })),
+          addonTaxes
+        )
+      : baseTotal;
 
   const toggle = (id: string) =>
     setSelectedIds((prev) =>

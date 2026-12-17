@@ -18,7 +18,7 @@ import {
   isVoidedInvoice,
   sumMoneyPayments,
 } from '@/lib/invoice-status';
-import { isValidVoidReason } from '@/lib/voiding';
+import { invoiceVoidCollectedBlock, isValidVoidReason } from '@/lib/voiding';
 import { nextDocumentNumber } from '@/lib/numbering';
 import {
   getTaxConfig,
@@ -544,8 +544,10 @@ export async function deleteInvoice(
 
 /**
  * Void an invoice (A7). Requires a reason (min 10 chars).
- * SENT, PARTIALLY_PAID, and PAID invoices can be voided. The number is kept,
- * totals are excluded from reports, and the void is auditable.
+ * Only invoices with NO collected money can be voided (D4, 2026-12-17
+ * tester: voiding a PAID invoice silently removed its income). Void
+ * each payment first, then the invoice. The number is kept, totals are
+ * excluded from reports, and the void is auditable.
  */
 export async function voidInvoice(
   _prev: ActionResult,
@@ -581,6 +583,15 @@ export async function voidInvoice(
   if ((invoice as { voidedAt?: Date | null }).voidedAt || invoice.status === 'VOID') {
     return { error: 'This invoice is already voided.' };
   }
+  // D4: collected money blocks the void (tenant-scoped aggregate).
+  const collected = await prisma.payment.aggregate({
+    where: { invoiceId: id, businessId, status: 'COMPLETED' },
+    _sum: { amountCents: true },
+  });
+  const collectedBlock = invoiceVoidCollectedBlock(
+    collected._sum?.amountCents ?? BigInt(0)
+  );
+  if (collectedBlock) return { error: collectedBlock };
 
   await prisma.$transaction(async (tx) => {
     await tx.invoice.update({

@@ -11,7 +11,7 @@ import { lineMargin, summarizeLineMargins } from '@/lib/line-margin';
 import MoneyText from '@/components/MoneyText';
 import DateTimeText from '@/components/DateTimeText';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
+import { quoteAddonTaxes, quoteDisplayTax, quoteTaxApplies, quoteTotalWithAddons } from '@/lib/quote-totals';
 import {
   defaultTaxSelection,
   selectionForProvince,
@@ -41,6 +41,7 @@ import QuoteDepositCard from '@/components/QuoteDepositCard';
 import QuoteItemsEditor from './QuoteItemsEditor';
 import QuoteExpiryEditor from './QuoteExpiryEditor';
 import { isQuoteExpired } from '@/lib/quote-expiry';
+import { quoteDepositBlock } from '@/lib/quote-deposit';
 import RecordDepositForm from '@/components/RecordDepositForm';
 import RecordLastOpened from '@/components/RecordLastOpened';
 import { StatusPill } from '../../_components/status-ui';
@@ -155,6 +156,26 @@ export default async function QuoteDetailPage({
     (quote.discountType === 'PERCENT' && quote.discountValue != null
       ? ` (${quote.discountValue}%)`
       : '');
+  // Header shows the AGREED total once add-ons are selected (what the
+  // client approved and invoicing will bill), not the base-only total
+  // (2026-12-17 tester D3 observation). Tax once on base+add-ons.
+  const selectedAddons = quote.addons.filter((a) => a.selected);
+  const headerTotal =
+    selectedAddons.length > 0
+      ? quoteTotalWithAddons(
+          taxable,
+          selectedAddons.map((a) => ({ price: centsToDollars(a.priceCents), selected: true })),
+          quoteAddonTaxes(
+            quote.business.gstHstRegistered,
+            quote.taxType,
+            quote.taxRate,
+            taxConfig.taxes
+          )
+        )
+      : totalDollars;
+  // D1: declined / expired (draft or sent past valid-until) quotes take
+  // no deposits — hide both record forms; the actions enforce it too.
+  const depositBlock = quoteDepositBlock(quote);
 
   return (
     <div className="ej-quotes space-y-6 max-w-3xl">
@@ -233,7 +254,7 @@ export default async function QuoteDetailPage({
               </div>
             </div>
           </div>
-          <p className="text-2xl font-bold text-ink sm:text-right tabular-nums"><MoneyText dollars={centsToDollars(quote.totalCents)} locale={locale} /></p>
+          <p className="text-2xl font-bold text-ink sm:text-right tabular-nums"><MoneyText dollars={headerTotal} locale={locale} /></p>
         </div>
 
         {hasLineItems && (
@@ -439,6 +460,7 @@ export default async function QuoteDetailPage({
       <SignatureRequestsCard quoteId={quote.id} L={L} locale={locale} />
 
       <QuoteDepositCard
+        depositBlocked={depositBlock}
         quoteId={quote.id}
         depositAmount={quote.depositAmountCents != null ? centsToDollars(quote.depositAmountCents) : null}
         deposits={quote.deposits.map((d) => ({
@@ -453,8 +475,11 @@ export default async function QuoteDetailPage({
         locale={locale}
       />
 
-      {/* Record-only deposits: Interac/cash/cheque collected outside EveryJob. */}
-      <RecordDepositForm quoteId={quote.id} locale={locale} maxAmount={centsToDollars(quote.totalCents)} />
+      {/* Record-only deposits: Interac/cash/cheque collected outside EveryJob.
+          Hidden on declined/expired quotes (D1); server enforces too. */}
+      {!depositBlock && (
+        <RecordDepositForm quoteId={quote.id} locale={locale} maxAmount={centsToDollars(quote.totalCents)} />
+      )}
 
       <Card className="p-6">
         <ShareTokenManager

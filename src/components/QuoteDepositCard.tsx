@@ -44,11 +44,14 @@ type Deposit = {
  * see online + manual deposits, and record Interac/cash/cheque deposits.
  */
 export default function QuoteDepositCard({
+  depositBlocked = null,
   quoteId,
   depositAmount,
   deposits,
   locale,
 }: {
+  /** D1: 'DECLINED' | 'EXPIRED' hides set/record deposit controls. */
+  depositBlocked?: 'DECLINED' | 'EXPIRED' | null;
   quoteId: string;
   depositAmount: number | null;
   deposits: Deposit[];
@@ -124,6 +127,19 @@ export default function QuoteDepositCard({
         </div>
       )}
 
+      {depositBlocked && (
+        <p className="text-xs font-semibold text-danger mb-4">
+          {t(
+            locale,
+            depositBlocked === 'DECLINED'
+              ? 'quoteItems.deposit.blockedDeclined'
+              : 'quoteItems.deposit.blockedExpired'
+          )}
+        </p>
+      )}
+
+      {!depositBlocked && (
+      <>
       <form action={amtAction} className="flex flex-wrap items-end gap-2 mb-4">
         <input type="hidden" name="quoteId" value={quoteId} />
         <Input
@@ -141,6 +157,8 @@ export default function QuoteDepositCard({
         </Button>
       </form>
       {amtState.error && <p className="text-xs font-semibold text-danger mb-3">{amtState.error}</p>}
+      </>
+      )}
 
       {deposits.length > 0 && (
         <ul className="space-y-1.5 text-xs mb-4">
@@ -165,7 +183,7 @@ export default function QuoteDepositCard({
         </ul>
       )}
 
-      {!showRecord ? (
+      {depositBlocked ? null : !showRecord ? (
         <Button type="button" variant="secondary" onClick={() => setShowRecord(true)}>
           <Plus size={13} /> {t(locale, 'payments.recordManualDeposit')}
         </Button>

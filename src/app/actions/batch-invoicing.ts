@@ -20,6 +20,7 @@ import {
 import { localMidnight } from '@/lib/google-calendar';
 import {
   buildBatchPreview,
+  jobIsUninvoiced,
   validateMilestoneInput,
   type BatchPreviewRow,
 } from '@/lib/billing';
@@ -87,7 +88,14 @@ export async function previewBatchInvoices(): Promise<BatchPreviewResult> {
 
   const [jobs, business] = await Promise.all([
     prisma.job.findMany({
-      where: { businessId, status: 'COMPLETED', invoices: { none: {} } },
+      // D2 (2026-12-17 tester): only LIVE invoices count as invoiced —
+      // a job whose batch invoice was voided must reappear here, as it
+      // already does on the job page. Tenant-scoped inside the relation.
+      where: {
+        businessId,
+        status: 'COMPLETED',
+        invoices: { none: { businessId, status: { not: 'VOID' } } },
+      },
       include: {
         customer: { select: { name: true, province: true } },
         property: { select: { province: true } },
@@ -144,14 +152,15 @@ export async function confirmBatchInvoices(
     where: { id: { in: ids }, businessId },
     include: {
       customer: { select: { id: true, name: true, province: true } },
-      invoices: { select: { id: true } },
+      invoices: { where: { businessId }, select: { id: true, status: true } },
       property: { select: { province: true } },
     },
   });
 
   const allValid =
     jobs.length === ids.length &&
-    jobs.every((j) => j.status === 'COMPLETED' && j.invoices.length === 0);
+    // D2: voided invoices don't block re-billing; any live one does.
+    jobs.every((j) => j.status === 'COMPLETED' && jobIsUninvoiced(j.invoices));
   if (!allValid) return { error: t(locale, 'billing.errors.someInvalid') };
 
   const business = await prisma.business.findUnique({

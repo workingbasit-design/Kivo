@@ -23,3 +23,20 @@ export function isValidVoidReason(reason: unknown): boolean {
     typeof reason === 'string' && reason.trim().length >= VOID_REASON_MIN_LENGTH
   );
 }
+
+/**
+ * Collected-money guard (2026-12-17 tester D4): voiding an invoice with
+ * COMPLETED payments silently removed that income from Money/reports.
+ * Block while any money is collected — the correction path is to void
+ * (refund) each payment first, which recomputes the invoice to UNPAID,
+ * then void the invoice. Deposit-allocation payments count too; voiding
+ * one releases the deposit back to unapplied.
+ */
+export function invoiceVoidCollectedBlock(collectedCents: bigint): string | null {
+  if (collectedCents <= BigInt(0)) return null;
+  return (
+    'This invoice has payments collected, so it cannot be voided yet. ' +
+    'Void each recorded payment first (after refunding the customer), ' +
+    'then void the invoice.'
+  );
+}

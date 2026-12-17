@@ -46,12 +46,16 @@ function canDeleteInvoice(status: string, hasPayments: boolean): { allowed: bool
   return { allowed: true };
 }
 
-function canVoidInvoice(status: string, alreadyVoided: boolean): { allowed: boolean; error?: string } {
+function canVoidInvoice(status: string, alreadyVoided: boolean, collectedCents = 0): { allowed: boolean; error?: string } {
   if (status === 'DRAFT') {
     return { allowed: false, error: 'Draft invoices can be deleted directly.' };
   }
   if (alreadyVoided) {
     return { allowed: false, error: 'Already voided.' };
+  }
+  // D4 (2026-12-17): collected money blocks the void; void payments first.
+  if (collectedCents > 0) {
+    return { allowed: false, error: 'Void each recorded payment first.' };
   }
   return { allowed: true };
 }
@@ -94,14 +98,21 @@ test('void invoice: SENT invoice can be voided', () => {
   assert.equal(r.allowed, true);
 });
 
-test('void invoice: PARTIALLY_PAID invoice can be voided', () => {
-  const r = canVoidInvoice('PARTIALLY PAID', false);
-  assert.equal(r.allowed, true);
+test('void invoice: PARTIALLY_PAID with money collected is blocked (D4)', () => {
+  const r = canVoidInvoice('PARTIALLY PAID', false, 1300);
+  assert.equal(r.allowed, false);
+  assert.match(r.error ?? '', /Void each recorded payment first/);
 });
 
-test('void invoice: PAID invoice can be voided', () => {
-  const r = canVoidInvoice('PAID', false);
-  assert.equal(r.allowed, true);
+test('void invoice: PAID invoice is blocked while collected (D4)', () => {
+  const r = canVoidInvoice('PAID', false, 11300);
+  assert.equal(r.allowed, false);
+});
+
+test('void invoice: after payments are voided (collected $0) void is allowed', () => {
+  // The legitimate correction path: void payment(s) -> UNPAID -> void.
+  assert.equal(canVoidInvoice('UNPAID', false, 0).allowed, true);
+  assert.equal(canVoidInvoice('SENT', false, 0).allowed, true);
 });
 
 test('void invoice: DRAFT invoice cannot be voided (delete instead)', () => {
