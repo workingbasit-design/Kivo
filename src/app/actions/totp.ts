@@ -12,7 +12,6 @@ import {
   totpOtpAuthUrl,
   generateBackupCodes,
   consumeBackupCode,
-  signTotpChallenge,
   verifyTotpChallenge,
 } from '@/lib/totp';
 
@@ -132,4 +131,3 @@ export async function verifyTotpLogin(challenge: string, code: string): Promise<
   return { error: 'That code did not work. Try again.' };
 }
 
-export { signTotpChallenge };

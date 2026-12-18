@@ -273,8 +273,13 @@ export async function sendDigestForBusiness(
       : `Your briefing - ${data.todayJobs.length} job${data.todayJobs.length === 1 ? '' : 's'} today`;
   const body = buildDigestPushBody(data, fmtMoney);
 
-  let notification = false;
-  if (channels.includes('IN_APP')) {
+  // Always write the dedupe row first (2026-12-18 architect): it is the
+  // idempotency claim for every channel. Writing it only for IN_APP left
+  // PUSH-only businesses with no claim, so every hourly cron run re-sent
+  // the push. A P2002 here means a concurrent run claimed the day first -
+  // already-sent no-op. Return semantics unchanged: `notification` still
+  // reports whether IN_APP delivery was requested.
+  try {
     await prisma.notification.create({
       data: {
         businessId,
@@ -284,8 +289,13 @@ export async function sendDigestForBusiness(
         dedupeKey,
       },
     });
-    notification = true;
+  } catch (err) {
+    if ((err as { code?: string }).code === 'P2002') {
+      return { businessId, dateKey: data.dateKey, notification: false, push: 'disabled' };
+    }
+    throw err;
   }
+  const notification = channels.includes('IN_APP');
 
   let push: DigestSendResult['push'] = 'disabled';
   if (channels.includes('PUSH')) {

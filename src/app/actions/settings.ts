@@ -635,15 +635,39 @@ export async function uploadBusinessLogo(formData: FormData): Promise<LogoResult
     return { error: 'Logo must be smaller than 2 MB.' };
   }
 
+  // Magic-byte validation (2026-12-18 architect, same B12 rule as
+  // attachments): never trust the client MIME - a renamed executable/SVG
+  // or GPS-tagged photo must not reach the public logo blob.
+  const { validateUploadBytes } = await import('@/lib/upload-validate');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const verdict = validateUploadBytes(bytes, file.type);
+  if (!verdict.ok) {
+    return {
+      error:
+        verdict.reason === 'gps'
+          ? 'That photo contains location data. Please remove it or choose another image.'
+          : verdict.reason === 'svg'
+            ? 'SVG logos are not supported. Please use a JPG, PNG, WebP, or GIF image.'
+            : 'That file is not a valid JPG, PNG, WebP, or GIF image.',
+    };
+  }
+  // Declared type already passed the logo whitelist and validateUploadBytes
+  // requires detected === declared, so this is one of the image types;
+  // the explicit check narrows the nullable DetectedMime for TS.
+  const detectedMime = verdict.detectedMime;
+  if (!detectedMime || !LOGO_MIME_TYPES.includes(detectedMime)) {
+    return { error: 'That file is not a valid JPG, PNG, WebP, or GIF image.' };
+  }
+
   const token = process.env.BLOB_READ_WRITE_TOKEN;
   if (!token) return { error: 'File uploads are not configured yet.' };
 
   try {
     const { put, del } = await import('@vercel/blob');
-    const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] ?? 'png';
+    const ext = detectedMime === 'image/jpeg' ? 'jpg' : detectedMime.split('/')[1] ?? 'png';
     const uid = Math.random().toString(36).slice(2, 10);
     const pathname = `logos/${businessId}/${uid}.${ext}`;
-    const blob = await put(pathname, file, { access: 'public', token });
+    const blob = await put(pathname, file, { access: 'public', token, contentType: detectedMime });
 
     // Delete the previous logo blob so orphaned files don't accumulate.
     const prev = await prisma.business.findUnique({

@@ -38,7 +38,9 @@ export async function GET(req: Request) {
         ],
       },
       select: { businessId: true },
-      take: 200,
+      // No take cap (2026-12-18 architect): a fixed 200 with no ordering
+      // starved every business past the cap forever. Sibling fan-out
+      // crons (digest, recurring, workflows) are uncapped the same way.
     })
   );
 

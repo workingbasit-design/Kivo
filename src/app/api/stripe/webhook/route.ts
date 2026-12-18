@@ -182,8 +182,16 @@ async function handleCheckoutCompleted(
     // voided invoice keeps its VOID status; the pro handles the money
     // (refund / re-invoice) instead of the webhook silently un-voiding it.
     // The receipt notice below still fires so the owner sees the money.
-    if (invoice.status !== 'VOID' && !invoice.voidedAt) {
-      const status = deriveInvoiceStatus(centsToDollars(invoice.totalCents), centsToDollars(paidCents));
+    // Hoisted (2026-12-18 architect): `status` was block-scoped here but
+    // referenced by the invoice.paid emit below, where it resolved to the
+    // DOM lib's global `status` at compile time and threw ReferenceError
+    // in Node - the emit never fired. A voided invoice keeps VOID, so it
+    // can never satisfy the PAID emit check.
+    const invoiceVoided = invoice.status === 'VOID' || Boolean(invoice.voidedAt);
+    const status = invoiceVoided
+      ? invoice.status
+      : deriveInvoiceStatus(centsToDollars(invoice.totalCents), centsToDollars(paidCents));
+    if (!invoiceVoided) {
       await prisma.invoice.update({
         where: { id: invoice.id, businessId: invoice.businessId },
         data: {

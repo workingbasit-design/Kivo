@@ -21,11 +21,15 @@ export async function GET(req: Request) {
   const mode = url.searchParams.get('hub.mode');
   const token = url.searchParams.get('hub.verify_token');
   const challenge = url.searchParams.get('hub.challenge');
+  const expectedToken = process.env.WHATSAPP_VERIFY_TOKEN;
+  const tokenBuf = Buffer.from(token ?? '');
+  const expectedBuf = Buffer.from(expectedToken ?? '');
   if (
     mode === 'subscribe' &&
     token &&
-    process.env.WHATSAPP_VERIFY_TOKEN &&
-    token === process.env.WHATSAPP_VERIFY_TOKEN
+    expectedToken &&
+    tokenBuf.length === expectedBuf.length &&
+    timingSafeEqual(tokenBuf, expectedBuf)
   ) {
     return new NextResponse(challenge ?? '', { status: 200 });
   }
@@ -33,6 +37,7 @@ export async function GET(req: Request) {
 }
 
 interface InboundMessage {
+  id?: string; // Meta wamid - inbound idempotency key
   from?: string;
   type?: string;
   text?: { body?: string };
@@ -112,6 +117,18 @@ export async function POST(req: Request) {
       for (const msg of value?.messages ?? []) {
         const fromDigits = (msg.from ?? '').replace(/\D/g, '');
         if (!fromDigits || msg.type !== 'text') continue;
+        // Inbound idempotency (2026-12-18 architect): Meta redelivers
+        // webhooks; without this a redelivered STOP/HELP re-ran consent
+        // writes and sent a second confirming reply (spending quota).
+        // Tenant-scoped dedupe on the wamid stored on the IN log row.
+        const wamid = msg.id?.trim() || null;
+        if (wamid) {
+          const duplicate = await prisma.messageLog.findFirst({
+            where: { businessId: business.id, providerMessageId: wamid, direction: 'IN' },
+            select: { id: true },
+          });
+          if (duplicate) continue;
+        }
         const text = msg.text?.body ?? '';
         const normalized = normalizeInboundText(text);
 
@@ -131,6 +148,7 @@ export async function POST(req: Request) {
             data: {
               type: 'WHATSAPP', direction: 'IN', recipient: fromDigits,
               content: text.slice(0, 1000), status: 'DELIVERED',
+              providerMessageId: wamid,
               customerId: customer?.id ?? null, businessId: business.id,
             },
           });
@@ -169,6 +187,7 @@ export async function POST(req: Request) {
             type: 'WHATSAPP', direction: 'IN', recipient: fromDigits,
             content: text.slice(0, 1000),
             status: isStop ? 'STOP_RECEIVED' : 'HELP_RECEIVED',
+            providerMessageId: wamid,
             customerId: customer?.id ?? null, businessId: business.id,
           },
         });
