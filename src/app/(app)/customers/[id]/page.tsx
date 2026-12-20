@@ -187,10 +187,14 @@ export default async function CustomerDetailPage({
   } catch (e) {
     console.error('[customers] failed to load payment summary:', e);
   }
-  const totalRevenue = (customer.jobs ?? []).reduce(
-    (s, j) => s + centsToDollars(j?.priceCents),
-    0
-  );
+  // Lifetime value = every COMPLETED job, aggregated in the DB. The
+  // old sum covered only the latest 10 jobs of any status (cancelled
+  // and not-yet-done work counted, older history invisible).
+  const lifetimeAgg = await prisma.job.aggregate({
+    where: { businessId, customerId: customer.id, status: 'COMPLETED' },
+    _sum: { priceCents: true },
+  });
+  const totalRevenue = centsToDollars(lifetimeAgg._sum.priceCents);
   const initial = (customerName || '?').charAt(0).toUpperCase();
   const regionCode = 'CA' as const;
   const provinceLabel = customer.province

@@ -6,7 +6,7 @@ import { requireAuth } from '@/lib/auth';
 import { canSeePrices } from '@/lib/roles';
 
 import { formatMoney, centsToDollars } from '@/lib/money';
-import { formatDateShort, cn } from '@/lib/utils';
+import { formatDateShort, cn, dayRangeInTimezone } from '@/lib/utils';
 import { getLocale } from '@/lib/i18n/server';
 import { t, type Locale } from '@/lib/i18n';
 import {
@@ -39,24 +39,41 @@ export default async function ExpensesPage({
 
   const filters = parseExpenseFilters(await searchParams);
 
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: { currency: true, timezone: true },
+  });
+  const currency = business?.currency;
+  const businessTz = business?.timezone || 'America/Toronto';
+
   const where: Record<string, unknown> = { businessId };
   if (filters.category !== 'ALL') where.category = filters.category;
   if (filters.jobId === 'UNLINKED') where.jobId = null;
   else if (filters.jobId !== 'ALL') where.jobId = filters.jobId;
   if (filters.from || filters.to) {
+    // Business-timezone day bounds: expenses are stored at business-tz
+    // midnight, so server-local (UTC) bounds mis-bucket boundary days.
     where.spentAt = {
-      ...(filters.from ? { gte: new Date(`${filters.from}T00:00:00`) } : {}),
-      ...(filters.to ? { lte: new Date(`${filters.to}T23:59:59`) } : {}),
+      ...(filters.from
+        ? { gte: dayRangeInTimezone(filters.from, businessTz).gte }
+        : {}),
+      ...(filters.to
+        ? { lte: dayRangeInTimezone(filters.to, businessTz).lte }
+        : {}),
     };
   }
+  // Search runs in the database, not over the capped page: an expense
+  // older than the newest 200 must still be findable.
+  if (filters.q) {
+    const contains = { contains: filters.q, mode: 'insensitive' as const };
+    where.OR = [
+      { description: contains },
+      { note: contains },
+      { job: { title: contains } },
+    ];
+  }
 
-  const business = await prisma.business.findUnique({
-    where: { id: businessId },
-    select: { currency: true },
-  });
-  const currency = business?.currency;
-
-  const [expenses, jobs] = await Promise.all([
+  const [expenses, jobs, totalAgg] = await Promise.all([
     prisma.jobExpense.findMany({
       where,
       include: { job: { select: { id: true, title: true } } },
@@ -69,19 +86,15 @@ export default async function ExpensesPage({
       orderBy: { date: 'desc' },
       take: 100,
     }),
+    // Total over the FULL filtered set, not the capped page of rows.
+    prisma.jobExpense.aggregate({
+      where,
+      _sum: { amountCents: true },
+    }),
   ]);
 
-  const q = filters.q.toLowerCase();
-  const filtered = q
-    ? expenses.filter(
-        (e) =>
-          e.description.toLowerCase().includes(q) ||
-          (e.note ?? '').toLowerCase().includes(q) ||
-          (e.job?.title ?? '').toLowerCase().includes(q)
-      )
-    : expenses;
-
-  const total = filtered.reduce((s, e) => s + centsToDollars(e.amountCents), 0);
+  const filtered = expenses;
+  const total = centsToDollars(totalAgg._sum.amountCents);
   const hasFilters =
     filters.category !== 'ALL' ||
     filters.jobId !== 'ALL' ||

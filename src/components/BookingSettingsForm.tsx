@@ -47,7 +47,10 @@ export default function BookingSettingsForm({
     setOrigin(window.location.origin);
   }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
-  const publicUrl = `${origin}/book/${slug}`;
+  // Share card always shows the SAVED slug: copying an unsaved edit
+  // would hand out a link that 404s (or belongs to someone else).
+  const publicUrl = `${origin}/book/${initial?.slug ?? slug}`;
+  const slugDirty = !!initial && slug !== initial.slug;
 
   useEffect(() => {
     if (state.ok) toast.success(t('t10misc.booking.saved'));
@@ -178,9 +181,18 @@ export default function BookingSettingsForm({
         <h2 className="text-sm font-bold text-ink mb-1 flex items-center gap-2">
           <Link2 size={15} /> {t('t10misc.booking.shareTitle')}
         </h2>
-        {initial ? (
+        {initial && !initial.enabled ? (
+          <p className="text-xs text-ink-2 leading-relaxed">
+            {t('t10misc.booking.shareDisabled')}
+          </p>
+        ) : initial ? (
           <>
             <p className="text-xs text-ink-2 mb-3">{t('t10misc.booking.shareDesc')}</p>
+            {slugDirty && (
+              <p role="alert" className="text-xs font-semibold text-warn-text mb-3">
+                {t('t10misc.booking.shareUnsavedSlug')}
+              </p>
+            )}
             <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <code className="flex-1 min-h-[44px] flex items-center text-xs bg-surface-2 border border-line rounded-xl px-3 py-2.5 break-all select-all text-ink">
                 {publicUrl}

@@ -21,6 +21,8 @@ import {
   serializeWorkingHours,
   type WorkingHours,
 } from '@/lib/working-hours';
+import { getLocale } from '@/lib/i18n/server';
+import { t, type Locale } from '@/lib/i18n';
 
 export type SettingsResult = { error?: string; ok?: boolean };
 
@@ -92,13 +94,41 @@ const inviteMemberSchema = z.object({
 
 async function limited(key: string): Promise<SettingsResult | null> {
   const rl = await rateLimitDurable(key, ACTION_LIMIT);
-  if (!rl.ok) return { error: 'Too many requests. Please slow down.' };
+  if (!rl.ok) {
+    const locale = await getLocale();
+    return { error: t(locale, 'errors.tooManyRequests') };
+  }
   return null;
 }
 
-function requireAdminRole(role: string): SettingsResult | null {
-  if (role !== 'ADMIN') return { error: 'Only admins can manage the team.' };
+async function requireAdminRole(role: string): Promise<SettingsResult | null> {
+  if (role !== 'ADMIN') {
+    const locale = await getLocale();
+    return { error: t(locale, 't10misc.settings.errorAdminOnly') };
+  }
   return null;
+}
+
+/** Zod schema messages are English literals; map the known ones to i18n. */
+function localizeSettingsIssue(locale: Locale, message: string | undefined): string {
+  const map: Record<string, string> = {
+    'Business name is required': 't10misc.settings.errorBusinessName',
+    'GST/HST number is 15 characters (e.g. 123456789RT0001)':
+      't10misc.settings.errorGstNumber',
+    'Enter a valid GST/HST number (e.g. 123456789RT0001)':
+      't10misc.settings.errorGstNumber',
+    'QST number is 16 characters (e.g. 1234567890TQ0001)':
+      't10misc.settings.errorQstNumber',
+    'Enter a valid QST number (e.g. 1234567890TQ0001)':
+      't10misc.settings.errorQstNumber',
+    'Enter a valid email': 't10misc.settings.errorEmail',
+    'WhatsApp number is too long': 't10misc.settings.errorWhatsapp',
+    'Enter a valid WhatsApp number': 't10misc.settings.errorWhatsapp',
+  };
+  const key = message ? map[message] : undefined;
+  return key
+    ? t(locale, key)
+    : t(locale, 't10misc.settings.errorInvalidDetails');
 }
 
 /**
@@ -128,7 +158,7 @@ export async function updateBusinessSettings(
   formData: FormData
 ): Promise<SettingsResult> {
   const { businessId, role: callerRole, user } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`settings:${businessId}`);
   if (hit) return hit;
@@ -150,7 +180,8 @@ export async function updateBusinessSettings(
     directoryHideAddress: formData.get('directoryHideAddress'),
   });
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? 'Invalid business details.' };
+    const locale = await getLocale();
+    return { error: localizeSettingsIssue(locale, parsed.error.issues[0]?.message) };
   }
   const { name, phone, address, taxId, qstNumber, interacEmail, timezone, whatsappNumber, directoryOptIn, directoryHideAddress, gstHstRegistered } = parsed.data;
 
@@ -159,7 +190,8 @@ export async function updateBusinessSettings(
   // is a hard error so we never persist nonsense hours.
   const hours = parseWorkingHoursForm(formData);
   if (hours === 'invalid') {
-    return { error: 'Working hours must be valid open/close times (open before close).' };
+    const locale = await getLocale();
+    return { error: t(locale, 't10misc.settings.errorWorkingHours') };
   }
 
   // Canada-only: province code for GST/HST/PST/QST; invalid values fall
@@ -258,7 +290,7 @@ export async function inviteTeamMember(
   formData: FormData
 ): Promise<SettingsResult> {
   const { businessId, role: callerRole, user } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`team:${businessId}`);
   if (hit) return hit;
@@ -314,7 +346,7 @@ export async function inviteTeamMember(
 /** Remove a team member (admin only). Cannot remove self or the last admin. */
 export async function removeTeamMember(id: string): Promise<SettingsResult> {
   const { user, businessId, role: callerRole } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`team:${businessId}`);
   if (hit) return hit;
@@ -389,7 +421,7 @@ export async function removeTeamMember(id: string): Promise<SettingsResult> {
  * the reversible revoke (P1.0 B-6). */
 export async function suspendTeamMember(id: string): Promise<SettingsResult> {
   const { user, businessId, role: callerRole } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`team:${businessId}`);
   if (hit) return hit;
@@ -446,7 +478,7 @@ export async function suspendTeamMember(id: string): Promise<SettingsResult> {
  * so they sign in fresh. */
 export async function unsuspendTeamMember(id: string): Promise<SettingsResult> {
   const { businessId, role: callerRole, user } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`team:${businessId}`);
   if (hit) return hit;
@@ -488,7 +520,7 @@ export async function changeTeamMemberRole(
   role: string,
 ): Promise<SettingsResult> {
   const { user, businessId, role: callerRole } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`team:${businessId}`);
   if (hit) return hit;
@@ -552,7 +584,7 @@ export async function completeBusinessSetup(opts: {
   workingHoursJson?: string;
 }): Promise<SettingsResult> {
   const { businessId, role: callerRole } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const hit = await limited(`settings:${businessId}`);
   if (hit) return hit;
@@ -619,7 +651,7 @@ export type LogoResult = { error?: string; ok?: boolean; logoUrl?: string };
  */
 export async function uploadBusinessLogo(formData: FormData): Promise<LogoResult> {
   const { businessId, role: callerRole } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const rl = await rateLimitDurable(`logo:${businessId}`, ACTION_LIMIT);
   if (!rl.ok) return { error: 'Too many requests. Please slow down.' };
@@ -695,7 +727,7 @@ export async function uploadBusinessLogo(formData: FormData): Promise<LogoResult
 /** Remove the business logo (deletes the blob and clears the URL). */
 export async function removeBusinessLogo(): Promise<LogoResult> {
   const { businessId, role: callerRole } = await requireAuth();
-  const notAdmin = requireAdminRole(callerRole);
+  const notAdmin = await requireAdminRole(callerRole);
   if (notAdmin) return notAdmin;
   const rl = await rateLimitDurable(`logo:${businessId}`, ACTION_LIMIT);
   if (!rl.ok) return { error: 'Too many requests. Please slow down.' };

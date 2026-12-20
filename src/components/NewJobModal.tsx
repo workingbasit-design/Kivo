@@ -76,7 +76,7 @@ export default function NewJobModal({
           customers={customers}
           crews={crews}
           action={createJobWithOfflineFallback}
-          submitLabel="Create job"
+          submitLabel={t(locale, 'jobs.createJobButton')}
           locale={locale}
           onCancel={onClose}
         />

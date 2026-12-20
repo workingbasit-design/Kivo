@@ -6,6 +6,7 @@ import CopyButton from '@/components/CopyButton';
 import { Button, DateField } from '@/components/kit';
 import { t, type Locale } from '@/lib/i18n';
 import type { ActionResult } from '@/app/actions/invoices';
+import { toISODateLocal } from '@/lib/utils';
 
 type ShareState = {
   id: string;
@@ -160,7 +161,7 @@ export default function ShareTokenManager({
                 name="expiresAt"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                min={new Date().toISOString().slice(0, 10)}
+                min={toISODateLocal(new Date())}
               />
             </div>
             <Button type="submit" variant="secondary" disabled={expiryPending} className="mb-[18px]">

@@ -126,6 +126,7 @@ const fr: Dictionary = {
     // Jobs list redesign (ChatGPT Jobs prototype, 2026-11-17).
     eyebrow: 'Votre espace de travail',
     createJobTitle: 'Créer un travail',
+    createJobButton: 'Créer le travail',
     createJobSubtitle: 'Ajoutez les détails et planifiez le travail.',
     clearFilters: 'Effacer les filtres',
     searchPlaceholder: 'Rechercher travaux, clients, adresses',

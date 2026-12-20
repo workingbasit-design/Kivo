@@ -63,7 +63,7 @@ export default async function EditRecurringPage({
             price: centsToDollars(s.priceCents),
           }))}
           action={updateRecurring}
-          submitLabel="Save changes"
+          submitLabel={t(locale, 'recurringPage.saveChanges')}
           locale={locale}
           currency={currency}
           initial={{

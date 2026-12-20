@@ -27,7 +27,11 @@ export default function DeletePartButton({
     startTransition(async () => {
       const res = await deletePart(id);
       if (res.ok) {
-        window.location.href = '/inventory';
+        // Client navigation, not window.location: a hard navigation
+        // racing the action's revalidation render aborted the RSC
+        // stream and logged a root-segment error on every delete.
+        router.push('/inventory');
+        router.refresh();
       } else {
         setError(res.error ?? T('deleteFailed'));
       }

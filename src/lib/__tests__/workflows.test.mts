@@ -101,6 +101,45 @@ test('advanceNextRun steps weekly, biweekly and monthly', () => {
   assert.equal(m.getUTCDate(), 23);
 });
 
+test('advanceNextRun monthly clamps month-end and preserves the anchor day', () => {
+  // Jan 31 -> Feb 28 -> Mar 31 (never Mar 3, never drifts to the 28th).
+  const jan31 = new Date('2027-01-31T05:00:00Z');
+  const feb = advanceNextRun(jan31, 'MONTHLY', 31);
+  assert.equal(feb.toISOString().slice(0, 10), '2027-02-28');
+  const mar = advanceNextRun(feb, 'MONTHLY', 31);
+  assert.equal(mar.toISOString().slice(0, 10), '2027-03-31');
+  // Leap year: Jan 30 -> Feb 29 -> Mar 30.
+  const jan30 = new Date('2028-01-30T05:00:00Z');
+  const febLeap = advanceNextRun(jan30, 'MONTHLY', 30);
+  assert.equal(febLeap.toISOString().slice(0, 10), '2028-02-29');
+  assert.equal(
+    advanceNextRun(febLeap, 'MONTHLY', 30).toISOString().slice(0, 10),
+    '2028-03-30'
+  );
+  // Oct 31 -> Nov 30 -> Dec 31; Mar 31 -> Apr 30.
+  assert.equal(
+    advanceNextRun(new Date('2026-10-31T04:00:00Z'), 'MONTHLY', 31)
+      .toISOString().slice(0, 10),
+    '2026-11-30'
+  );
+  assert.equal(
+    advanceNextRun(new Date('2027-03-31T04:00:00Z'), 'MONTHLY', 31)
+      .toISOString().slice(0, 10),
+    '2027-04-30'
+  );
+  // Legacy plan without a stored anchor: clamps, never skips a month.
+  assert.equal(
+    advanceNextRun(jan31, 'MONTHLY').toISOString().slice(0, 10),
+    '2027-02-28'
+  );
+  // Year rollover keeps the anchor.
+  assert.equal(
+    advanceNextRun(new Date('2026-12-31T05:00:00Z'), 'MONTHLY', 31)
+      .toISOString().slice(0, 10),
+    '2027-01-31'
+  );
+});
+
 /* ------------------------------------------------------------------ */
 /* Engine run against the stub (idempotency)                           */
 /* ------------------------------------------------------------------ */

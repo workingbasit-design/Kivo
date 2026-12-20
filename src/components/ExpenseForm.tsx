@@ -16,7 +16,7 @@ import {
   Textarea,
 } from '@/components/kit';
 import { EXPENSE_CATEGORIES } from '@/lib/expenses';
-import { formatDateShort } from '@/lib/utils';
+import { formatDateShort, toISODateLocal } from '@/lib/utils';
 import { t, type Locale } from '@/lib/i18n';
 
 export interface ExpenseFormJob {
@@ -55,6 +55,20 @@ export default function ExpenseForm({
       : (_prev: ExpenseResult | null, fd: FormData) => createExpense(fd),
     null
   );
+  // Controlled fields: useActionState resets the form element when the
+  // action returns an error, wiping uncontrolled (defaultValue) inputs.
+  // State survives, so a fixable error never costs the user their typing.
+  const [description, setDescription] = useState(initial?.description ?? '');
+  const [amount, setAmount] = useState(initial ? String(initial.amount) : '');
+  const [spentAt, setSpentAt] = useState(
+    initial?.spentAt ?? toISODateLocal(new Date())
+  );
+  const [category, setCategory] = useState(initial?.category ?? 'MATERIALS');
+  const [jobId, setJobId] = useState(initial?.jobId ?? '');
+  const [note, setNote] = useState(initial?.note ?? '');
+  const [removeReceipt, setRemoveReceipt] = useState(false);
+  const [receiptName, setReceiptName] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const seen = useRef<ExpenseResult | null | undefined>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -64,7 +78,20 @@ export default function ExpenseForm({
       toast.success(T(isEdit ? 'updated' : 'created'));
       // Create mode stays on the page for rapid entry: clear the form so the
       // just-saved values cannot be re-submitted as a duplicate expense.
-      if (!isEdit) formRef.current?.reset();
+      if (!isEdit) {
+        formRef.current?.reset();
+        /* eslint-disable react-hooks/set-state-in-effect -- clearing
+           controlled fields after a successful create is syncing local
+           state to the completed server action, once per result. */
+        setDescription('');
+        setAmount('');
+        setSpentAt(toISODateLocal(new Date()));
+        setCategory('MATERIALS');
+        setJobId('');
+        setNote('');
+        setReceiptName(null);
+        /* eslint-enable react-hooks/set-state-in-effect */
+      }
     } else if (state.error === 'validation' && state.errorKey) {
       toast.error(t(locale, state.errorKey as never));
     } else {
@@ -72,19 +99,18 @@ export default function ExpenseForm({
         rateLimited: 'errors.tooManyRequests',
         notFound: 'errors.notFound',
         jobNotFound: 'errors.notFound',
-        receiptBadType: 'receiptBadType',
-        receiptTooLarge: 'receiptTooLarge',
-        uploadFailed: 'errors.uploadFailed',
-        notConfigured: 'errors.uploadFailed',
+        receiptBadType: 'expenses.errors.receiptBadType',
+        receiptBadContent: 'expenses.errors.receiptBadContent',
+        receiptTooLarge: 'expenses.errors.receiptTooLarge',
+        uploadFailed: 'expenses.errors.uploadFailed',
+        notConfigured: 'expenses.errors.uploadFailed',
+        deleteFailed: 'errors.uploadFailed',
       };
       const key = map[state.error ?? ''] ?? 'errors.uploadFailed';
       toast.error(key.startsWith('expenses.') ? T(key.slice(9)) : t(locale, key as never));
     }
   }, [state, isEdit, locale, T]);
 
-  const [removeReceipt, setRemoveReceipt] = useState(false);
-  const [receiptName, setReceiptName] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   return (
     <form ref={formRef} action={formAction} className="space-y-5">
@@ -94,7 +120,8 @@ export default function ExpenseForm({
           name="description"
           required
           maxLength={200}
-          defaultValue={initial?.description ?? ''}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
           placeholder={T('descriptionPlaceholder')}
         />
 
@@ -107,7 +134,8 @@ export default function ExpenseForm({
             min="0.01"
             step="0.01"
             inputMode="decimal"
-            defaultValue={initial ? String(initial.amount) : ''}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
           />
           <Input
@@ -115,7 +143,8 @@ export default function ExpenseForm({
             name="spentAt"
             type="date"
             required
-            defaultValue={initial?.spentAt ?? new Date().toISOString().slice(0, 10)}
+            value={spentAt}
+            onChange={(e) => setSpentAt(e.target.value)}
           />
         </div>
 
@@ -124,7 +153,8 @@ export default function ExpenseForm({
             label={T('category')}
             name="category"
             required
-            defaultValue={initial?.category ?? 'MATERIALS'}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
             options={EXPENSE_CATEGORIES.map((c) => ({
               value: c,
               label: T(`categories.${c}`),
@@ -133,7 +163,8 @@ export default function ExpenseForm({
           <Select
             label={T('job')}
             name="jobId"
-            defaultValue={initial?.jobId ?? ''}
+            value={jobId}
+            onChange={(e) => setJobId(e.target.value)}
             options={[
               { value: '', label: T('noJob') },
               ...jobs.map((j) => ({
@@ -149,7 +180,8 @@ export default function ExpenseForm({
           name="note"
           rows={3}
           maxLength={1000}
-          defaultValue={initial?.note ?? ''}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
           placeholder={T('notePlaceholder')}
         />
 

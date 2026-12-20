@@ -328,6 +328,8 @@ const fragment = {
 
       // Line items editor (mobile)
       lineItemLabel: 'Item',
+      invalidRowWarning:
+        'This line will not be saved: add a description, a quantity above 0 and a rate of 0 or more.',
       addItemLabel: 'Add item',
       subtotalLabel: 'Subtotal',
       totalLabel: 'Total',
@@ -855,6 +857,8 @@ const fragment = {
       batchKeep: 'Continuer à modifier',
 
       lineItemLabel: 'Article',
+      invalidRowWarning:
+        'Cette ligne ne sera pas enregistrée : ajoutez une description, une quantité supérieure à 0 et un prix de 0 ou plus.',
       addItemLabel: 'Ajouter un article',
       subtotalLabel: 'Sous-total',
       totalLabel: 'Total',

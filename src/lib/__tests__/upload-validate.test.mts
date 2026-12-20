@@ -131,3 +131,30 @@ describe('looksLikeExecutable', () => {
     assert.equal(looksLikeExecutable(bytes(0xff, 0xd8, 0xff, 0xe0)), false);
   });
 });
+
+describe('HEIC/HEIF receipts (2026-12-20 deep test P1)', () => {
+  const ftyp = (brand: string) =>
+    new Uint8Array([
+      0, 0, 0, 24,
+      ...text('ftyp'),
+      ...text(brand),
+      0, 0, 0, 0,
+      ...text('mif1heic'),
+    ]);
+  it('detects HEIC brands and generic HEIF brands', () => {
+    assert.equal(detectMimeFromBytes(ftyp('heic')), 'image/heic');
+    assert.equal(detectMimeFromBytes(ftyp('heix')), 'image/heic');
+    assert.equal(detectMimeFromBytes(ftyp('mif1')), 'image/heif');
+    assert.equal(detectMimeFromBytes(ftyp('msf1')), 'image/heif');
+    assert.equal(detectMimeFromBytes(ftyp('mp42')), null);
+  });
+  it('accepts an iPhone HEIC photo declared either way', () => {
+    assert.equal(validateUploadBytes(ftyp('heic'), 'image/heic').ok, true);
+    assert.equal(validateUploadBytes(ftyp('heic'), 'image/heif').ok, true);
+    assert.equal(validateUploadBytes(ftyp('mif1'), 'image/heic').ok, true);
+  });
+  it('still rejects HEIC bytes claiming to be a JPEG', () => {
+    const r = validateUploadBytes(ftyp('heic'), 'image/jpeg');
+    assert.equal(r.ok, false);
+  });
+});

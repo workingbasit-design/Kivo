@@ -45,7 +45,13 @@ export default async function InventoryPage({
     take: 200,
   });
 
-  const totalValue = parts.reduce(
+  // Total value over EVERY part (uncapped projection), not the capped
+  // or search-filtered page above - the card is labelled total value.
+  const allParts = await prisma.part.findMany({
+    where: { businessId },
+    select: { quantity: true, unitCostCents: true },
+  });
+  const totalValue = allParts.reduce(
     (sum, p) => sum + p.quantity * centsToDollars(p.unitCostCents),
     0
   );
@@ -72,7 +78,7 @@ export default async function InventoryPage({
         actionIcon={<Plus />}
       />
 
-      {parts.length > 0 && (
+      {allParts.length > 0 && (
         <Card className="flex items-center justify-between">
           <span className="text-sm text-ink-2">{T('totalValue')}</span>
           <span className="text-lg font-bold tabular-nums">

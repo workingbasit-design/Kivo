@@ -51,11 +51,11 @@ export default async function NewRecurringPage() {
         {customers.length === 0 ? (
           <div className="space-y-5">
             <div className="bg-warn-bg border border-warn-line text-warn-text text-xs font-medium rounded-xl px-4 py-3">
-              You need a customer first.{' '}
+              {t(locale, 'recurringPage.needCustomerFirst')}{' '}
               <Link href="/customers" className="font-bold underline">
-                Add one
+                {t(locale, 'recurringPage.addOne')}
               </Link>{' '}
-              - it takes a few seconds.
+              {t(locale, 'recurringPage.needCustomerSuffix')}
             </div>
           </div>
         ) : (
@@ -67,7 +67,7 @@ export default async function NewRecurringPage() {
               price: centsToDollars(s.priceCents),
             }))}
             action={createRecurring}
-            submitLabel="Create plan"
+            submitLabel={t(locale, 'recurringPage.createPlan')}
             locale={locale}
             currency={currency}
           />

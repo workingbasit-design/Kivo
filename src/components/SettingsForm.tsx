@@ -166,6 +166,27 @@ export default function SettingsForm({
     updateBusinessSettings,
     {}
   );
+  // Controlled fields: useActionState resets the form element when the
+  // action returns an error (e.g. invalid working hours), wiping
+  // uncontrolled inputs back to saved values. State survives the reset.
+  const [fields, setFields] = useState({
+    name: business.name,
+    taxRegion: business.taxRegion || 'ON',
+    taxId: business.taxId,
+    qstNumber: business.qstNumber,
+    gstHstRegistered: business.gstHstRegistered,
+    phone: business.phone,
+    whatsappNumber: business.whatsappNumber,
+    address: business.address,
+    directoryOptIn: business.directoryOptIn,
+    directoryHideAddress: business.directoryHideAddress,
+    interacEmail: business.interacEmail,
+    timezone: business.timezone || 'America/Toronto',
+  });
+  const setField = <K extends keyof typeof fields>(
+    key: K,
+    value: (typeof fields)[K]
+  ) => setFields((prev) => ({ ...prev, [key]: value }));
 
   useEffect(() => {
     if (state?.ok) toast.success(t('t10misc.settings.saved'));
@@ -181,7 +202,8 @@ export default function SettingsForm({
           name="name"
           type="text"
           required
-          defaultValue={business.name}
+          value={fields.name}
+          onChange={(e) => setField('name', e.target.value)}
           maxLength={200}
         />
 
@@ -197,7 +219,8 @@ export default function SettingsForm({
               label={t('t10misc.settings.provinceLabel')}
               hint={t('t10misc.settings.provinceHint')}
               name="taxRegion"
-              defaultValue={business.taxRegion || 'ON'}
+              value={fields.taxRegion}
+              onChange={(e) => setField('taxRegion', e.target.value)}
               options={CA_PROVINCES.map((p) => ({
                 value: p.code,
                 label: `${p.name} (${p.code})`,
@@ -208,7 +231,8 @@ export default function SettingsForm({
               hint={t('t10misc.settings.gstHint')}
               name="taxId"
               type="text"
-              defaultValue={business.taxId}
+              value={fields.taxId}
+              onChange={(e) => setField('taxId', e.target.value)}
               maxLength={15}
               placeholder="123456789RT0001"
             />
@@ -217,7 +241,8 @@ export default function SettingsForm({
               hint={t('t10misc.settings.qstHint')}
               name="qstNumber"
               type="text"
-              defaultValue={business.qstNumber}
+              value={fields.qstNumber}
+              onChange={(e) => setField('qstNumber', e.target.value)}
               maxLength={16}
               placeholder="1234567890TQ0001"
             />
@@ -229,7 +254,8 @@ export default function SettingsForm({
             <input
               type="checkbox"
               name="gstHstRegistered"
-              defaultChecked={business.gstHstRegistered}
+              checked={fields.gstHstRegistered}
+              onChange={(e) => setField('gstHstRegistered', e.target.checked)}
               className="mt-1 w-5 h-5 rounded-md border-line-strong accent-ink shrink-0"
             />
             <span>
@@ -249,7 +275,8 @@ export default function SettingsForm({
             name="phone"
             type="tel"
             autoComplete="tel"
-            defaultValue={business.phone}
+            value={fields.phone}
+            onChange={(e) => setField('phone', e.target.value)}
             maxLength={25}
             placeholder="+1 416 555 0100"
           />
@@ -259,7 +286,8 @@ export default function SettingsForm({
             name="whatsappNumber"
             type="tel"
             autoComplete="tel"
-            defaultValue={business.whatsappNumber}
+            value={fields.whatsappNumber}
+            onChange={(e) => setField('whatsappNumber', e.target.value)}
             maxLength={25}
             placeholder="+1 416 555 0100"
           />
@@ -276,7 +304,8 @@ export default function SettingsForm({
           hint={t('t10misc.settings.addressHint')}
           name="address"
           rows={2}
-          defaultValue={business.address}
+          value={fields.address}
+          onChange={(e) => setField('address', e.target.value)}
           maxLength={500}
           placeholder={t('t10misc.settings.addressPlaceholder')}
         />
@@ -289,7 +318,8 @@ export default function SettingsForm({
             <input
               type="checkbox"
               name="directoryOptIn"
-              defaultChecked={business.directoryOptIn}
+              checked={fields.directoryOptIn}
+              onChange={(e) => setField('directoryOptIn', e.target.checked)}
               className="mt-0.5 h-5 w-5 rounded accent-ink shrink-0"
             />
             <span className="text-xs text-ink">
@@ -309,7 +339,8 @@ export default function SettingsForm({
             <input
               type="checkbox"
               name="directoryHideAddress"
-              defaultChecked={business.directoryHideAddress}
+              checked={fields.directoryHideAddress}
+              onChange={(e) => setField('directoryHideAddress', e.target.checked)}
               className="mt-0.5 h-5 w-5 rounded accent-ink shrink-0"
             />
             <span className="text-xs text-ink">
@@ -324,7 +355,8 @@ export default function SettingsForm({
           hint={t('t10misc.settings.interacHint')}
           name="interacEmail"
           type="email"
-          defaultValue={business.interacEmail}
+          value={fields.interacEmail}
+          onChange={(e) => setField('interacEmail', e.target.value)}
           maxLength={255}
           placeholder="payments@yourbusiness.ca"
           autoComplete="email"
@@ -334,7 +366,8 @@ export default function SettingsForm({
           label={t('t10misc.settings.timezoneLabel')}
           hint={t('t10misc.settings.timezoneHint')}
           name="timezone"
-          defaultValue={business.timezone || 'America/Toronto'}
+          value={fields.timezone}
+          onChange={(e) => setField('timezone', e.target.value)}
           options={TIMEZONES.map((tz) => ({ value: tz.value, label: tz.label }))}
         />
 

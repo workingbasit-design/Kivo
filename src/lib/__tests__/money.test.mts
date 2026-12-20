@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMoney, normalizeCurrency, currencySymbol, currencyLabel } from '../money.ts';
+import { formatMoney, normalizeCurrency, currencySymbol, currencyLabel, parseDecimal } from '../money.ts';
 
 test('CAD en formatting', () => {
   assert.equal(formatMoney(149, 'CAD', 'en'), '$149.00');
@@ -25,4 +25,17 @@ test('currency helpers are always CAD', () => {
   assert.equal(normalizeCurrency(null), 'CAD');
   assert.equal(currencySymbol('CAD'), '$');
   assert.equal(currencyLabel('CAD'), 'Canadian Dollar (CAD)');
+});
+
+test('parseDecimal accepts fr-CA comma decimals, rejects junk', () => {
+  assert.equal(parseDecimal('12,50'), 12.5);
+  assert.equal(parseDecimal('1,5'), 1.5);
+  assert.equal(parseDecimal('1 234,56'), 1234.56);
+  assert.equal(parseDecimal('12.50'), 12.5);
+  assert.equal(parseDecimal(' 7 '), 7);
+  assert.equal(parseDecimal('0'), 0);
+  assert.ok(Number.isNaN(parseDecimal('')));
+  assert.ok(Number.isNaN(parseDecimal('abc')));
+  assert.ok(Number.isNaN(parseDecimal('1,2,3')));
+  assert.ok(Number.isNaN(parseDecimal(null)));
 });

@@ -111,15 +111,25 @@ export default async function TimesheetsPage({
     take: 200,
   });
 
-  const totalMinutes = entries.reduce(
+  // Totals over the FULL range, not the capped 200-row page: a team
+  // clocking daily passes 200 entries inside the default 30 days.
+  const allEntryTimes = await prisma.timeEntry.findMany({
+    where: {
+      businessId,
+      ...(memberFilter ? { userId: memberFilter } : {}),
+      clockIn: { gte: fromDate, lte: toDate },
+    },
+    select: { clockIn: true, clockOut: true },
+  });
+  const totalMinutes = allEntryTimes.reduce(
     (s, e) => s + entryMinutes(e.clockIn, e.clockOut),
     0
   );
 
   const entriesLabel =
-    entries.length === 1
+    allEntryTimes.length === 1
       ? T('tsEntriesOne').replace('{count}', '1')
-      : T('tsEntriesMany').replace('{count}', String(entries.length));
+      : T('tsEntriesMany').replace('{count}', String(allEntryTimes.length));
 
   return (
     <div className="space-y-5">

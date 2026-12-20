@@ -4,6 +4,7 @@ import { requireAuth } from '@/lib/auth';
 import { getLocale } from '@/lib/i18n/server';
 import { t, type Locale } from '@/lib/i18n';
 import {
+  getUnreadCount,
   listNotifications,
   renderNotificationTitle,
   renderNotificationBody,
@@ -102,11 +103,24 @@ function NotificationRow({
   );
 }
 
-export default async function NotificationsPage() {
+export default async function NotificationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ limit?: string }>;
+}) {
   const { businessId } = await requireAuth();
   const locale = await getLocale();
-  const items = await listNotifications(businessId);
-  const unreadCount = items.filter((i) => !i.readAt).length;
+  const sp = await searchParams;
+  const limit = Math.min(
+    1000,
+    Math.max(100, Number.parseInt(sp.limit ?? '', 10) || 100)
+  );
+  const [items, unreadCount] = await Promise.all([
+    listNotifications(businessId, limit),
+    // True unread count, not the capped list's subset (the layout
+    // badge already used this; the page disagreed past 100 rows).
+    getUnreadCount(businessId),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -141,6 +155,15 @@ export default async function NotificationsPage() {
           {items.map((n) => (
             <NotificationRow key={n.id} n={n} locale={locale} />
           ))}
+          {items.length >= limit && limit < 1000 ? (
+            <Button
+              href={`/notifications?limit=${limit + 100}`}
+              variant="secondary"
+              className="w-full justify-center"
+            >
+              {t(locale, 't10misc.booking.listShowMore')}
+            </Button>
+          ) : null}
         </div>
       )}
     </div>

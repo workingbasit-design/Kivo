@@ -21,7 +21,12 @@ export interface InputProps
  */
 export function Input({ label, error, hint, className, ...rest }: InputProps) {
   const autoId = useId();
-  const id = rest.name ? `${rest.name}-field` : autoId;
+  // Unique per instance: the same field name can repeat on a page
+  // (settings + profile, line-item rows), and duplicate ids break
+  // label association. Name stays on the control for form data.
+  const id = rest.name
+    ? `${rest.name}-field-${autoId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+    : autoId;
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const describedBy =

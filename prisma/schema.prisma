@@ -820,6 +820,10 @@ model RecurringJob {
   // generation transaction locks this row and sets the marker, so a
   // double-fired cron cannot bill the same period twice (no DB unique
   // needed, which would trip the db-push gate on populated tables).
+  // Monthly anchor day (1-31) from the plan's start date. A Jan 31 plan
+  // runs Feb 28/29, then Mar 31 again - without the stored anchor the
+  // clamped February date would drift the plan to the 28th forever.
+  anchorDayOfMonth  Int?
   invoiceSchedule   String  @default("NONE")
   invoiceDayOfMonth Int?
   lastInvoicePeriod String?

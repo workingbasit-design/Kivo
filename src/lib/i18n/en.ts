@@ -127,6 +127,7 @@ const en: Dict = {
     // Jobs list redesign (ChatGPT Jobs prototype, 2026-11-17).
     eyebrow: 'Your workspace',
     createJobTitle: 'Create a job',
+    createJobButton: 'Create job',
     createJobSubtitle: 'Add the details and get it on your schedule.',
     clearFilters: 'Clear filters',
     searchPlaceholder: 'Search jobs, customers, addresses',

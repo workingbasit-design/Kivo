@@ -16,6 +16,11 @@ const fragment = {
       newSubtitle: 'Set it once. EveryJob creates a job every week, fortnight, or month.',
       editTitle: 'Edit recurring plan',
       backLink: 'Back to recurring jobs',
+      createPlan: 'Create plan',
+      saveChanges: 'Save changes',
+      needCustomerFirst: 'You need a customer first.',
+      addOne: 'Add one',
+      needCustomerSuffix: '- it takes a few seconds.',
     },
   },
   fr: {
@@ -29,6 +34,11 @@ const fragment = {
         'Réglez une fois. EveryJob crée un travail chaque semaine, quinzaine ou mois.',
       editTitle: 'Modifier le plan récurrent',
       backLink: 'Retour aux travaux récurrents',
+      createPlan: 'Créer le plan',
+      saveChanges: 'Enregistrer les modifications',
+      needCustomerFirst: 'Il vous faut d’abord un client.',
+      addOne: 'Ajoutez-en un',
+      needCustomerSuffix: '- cela prend quelques secondes.',
     },
   },
 } as const;

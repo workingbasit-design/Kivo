@@ -24,6 +24,25 @@ export function currencyLabel(_currency: string | null | undefined): string {
   return 'Canadian Dollar (CAD)';
 }
 
+/**
+ * Parse a user-typed decimal, accepting the fr-CA comma decimal
+ * separator ("12,50" -> 12.5, "1 234,56" -> 1234.56). Returns NaN for
+ * anything that is not a plain decimal. Number("12,50") is NaN, which
+ * silently dropped French users' line items before this existed.
+ */
+export function parseDecimal(raw: string | null | undefined): number {
+  if (raw == null) return NaN;
+  const s = String(raw).trim().replace(/[\s\u00a0\u202f]/g, '');
+  if (s === '') return NaN;
+  const normalized = s.includes(',') && !s.includes('.')
+    ? s.replace(',', '.')
+    : s;
+  if (!/^-?\d*(\.\d*)?$/.test(normalized) || normalized === '-' || normalized === '.') {
+    return NaN;
+  }
+  return Number(normalized);
+}
+
 /** Convert dollars (float) to cents (BigInt). Use for all money writes. */
 export function dollarsToCents(dollars: number | null | undefined): bigint | null {
   if (dollars === null || dollars === undefined || Number.isNaN(dollars)) return null;

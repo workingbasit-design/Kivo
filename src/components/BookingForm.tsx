@@ -8,6 +8,7 @@ import { HONEYPOT_FIELD, FORM_STARTED_FIELD } from '@/lib/bot-check';
 import { Button, Input, Select, Textarea } from '@/components/kit';
 import { formatMoney } from '@/lib/money';
 import AddressAutocomplete from '@/components/AddressAutocomplete';
+import { toISODateLocal } from '@/lib/utils';
 
 const initialState = { error: undefined as string | undefined, ok: undefined as boolean | undefined };
 
@@ -54,7 +55,9 @@ export default function BookingForm({
   // init for the idempotency key above.)
   const [formStartedAt] = useState(() => String(Date.now()));
 
-  const today = new Date().toISOString().slice(0, 10);
+  // Local calendar day, not UTC: in the evening UTC is already
+  // tomorrow in Canada, which blocked same-day booking slots.
+  const today = toISODateLocal(new Date());
 
   const L = (path: string) => t(locale, path);
 

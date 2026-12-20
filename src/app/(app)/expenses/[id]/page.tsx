@@ -44,6 +44,16 @@ export default async function ExpenseDetailPage({
     orderBy: { date: 'desc' },
     take: 100,
   });
+  // The linked job must always be an option: if it falls outside the
+  // newest 100, the select would show "No job" and any edit would
+  // silently unlink the expense from its job.
+  if (expense.jobId && !jobs.some((j) => j.id === expense.jobId)) {
+    const linked = await prisma.job.findFirst({
+      where: { id: expense.jobId, businessId },
+      select: { id: true, title: true, date: true },
+    });
+    if (linked) jobs.unshift(linked);
+  }
 
   const initial: ExpenseFormInitial = {
     id: expense.id,

@@ -16,6 +16,8 @@ export type DetectedMime =
   | 'image/png'
   | 'image/webp'
   | 'image/gif'
+  | 'image/heic'
+  | 'image/heif'
   | 'application/pdf'
   | null; // unknown / not a supported binary type
 
@@ -43,6 +45,18 @@ export function detectMimeFromBytes(bytes: Uint8Array): DetectedMime {
     bytes[3] === 0x38 && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61
   ) {
     return 'image/gif';
+  }
+  // HEIC/HEIF: ISO-BMFF ftyp box, major brand at bytes 8-11.
+  // iPhone photos are HEIC by default; brands heic/heix/hevc/heim/heis/
+  // hevm/hevs are HEIC, mif1/mif2/msf1 are generic HEIF.
+  if (
+    bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+  ) {
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    if (['heic', 'heix', 'hevc', 'heim', 'heis', 'hevm', 'hevs'].includes(brand)) {
+      return 'image/heic';
+    }
+    if (['mif1', 'mif2', 'msf1', 'heif'].includes(brand)) return 'image/heif';
   }
   // PDF: %PDF-
   if (
@@ -99,7 +113,12 @@ export function validateUploadBytes(
   }
 
   const detected = detectMimeFromBytes(bytes);
-  if (!detected || detected !== declaredType) return { ok: false, reason: 'badMagic' };
+  // HEIC and HEIF are the same container family; browsers label .heic
+  // files either way, so treat the pair as equivalent.
+  const heifFamily = (m: string | null) => m === 'image/heic' || m === 'image/heif';
+  const matches =
+    detected === declaredType || (heifFamily(detected) && heifFamily(declaredType));
+  if (!detected || !matches) return { ok: false, reason: 'badMagic' };
 
   // B12.4: GPS-tagged photos are rejected (sharp re-encoding is the pending
   // user decision; until then the safe path is rejection).

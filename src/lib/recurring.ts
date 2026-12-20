@@ -19,15 +19,34 @@ export function frequencyLabel(frequency: string): string {
   }
 }
 
-/** Advance a date by one frequency step. */
-export function advanceNextRun(from: Date, frequency: string): Date {
+/**
+ * Advance a date by one frequency step.
+ *
+ * MONTHLY clamps to the last day of the target month and preserves the
+ * anchor day: Jan 31 -> Feb 28 (29 leap) -> Mar 31. The old setMonth(+1)
+ * overflowed (Jan 31 -> Mar 3), skipping February entirely and drifting
+ * the plan's day forever. `anchorDay` is the plan's stored start
+ * day-of-month; legacy plans without one anchor on `from`'s day.
+ */
+export function advanceNextRun(
+  from: Date,
+  frequency: string,
+  anchorDay?: number | null
+): Date {
   const d = new Date(from);
   if (frequency === 'WEEKLY') {
-    d.setDate(d.getDate() + 7);
+    d.setUTCDate(d.getUTCDate() + 7);
   } else if (frequency === 'BIWEEKLY') {
-    d.setDate(d.getDate() + 14);
+    d.setUTCDate(d.getUTCDate() + 14);
   } else {
-    d.setMonth(d.getMonth() + 1);
+    const anchor = anchorDay ?? d.getUTCDate();
+    const targetMonth = d.getUTCMonth() + 1;
+    const lastDay = new Date(
+      Date.UTC(d.getUTCFullYear(), targetMonth + 1, 0)
+    ).getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(targetMonth);
+    d.setUTCDate(Math.min(anchor, lastDay));
   }
   return d;
 }
@@ -181,7 +200,13 @@ async function generateDueJobsInner(
       // moves on to the next occurrence instead of looping on the same day.
       await tx.recurringJob.update({
         where: { id: fresh.id, businessId },
-        data: { nextRun: advanceNextRun(fresh.nextRun, fresh.frequency) },
+        data: {
+          nextRun: advanceNextRun(
+            fresh.nextRun,
+            fresh.frequency,
+            fresh.anchorDayOfMonth
+          ),
+        },
       });
 
       return !exists;

@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from '@/components/icons';
 import { t, type Locale } from '@/lib/i18n';
 import { Button as KitButton, Input } from '@/components/kit';
-import { currencySymbol, formatMoney } from '@/lib/money';
+import { currencySymbol, formatMoney, parseDecimal } from '@/lib/money';
 
 export interface LineItemRow {
   desc: string;
@@ -63,11 +63,11 @@ export default function LineItemsEditor({
       rows
         .map((r) => {
           const costRaw = r.cost.trim();
-          const costNum = costRaw === '' ? NaN : Number(costRaw);
+          const costNum = costRaw === '' ? NaN : parseDecimal(costRaw);
           return {
             desc: r.desc.trim(),
-            qty: Number(r.qty),
-            rate: Number(r.rate),
+            qty: parseDecimal(r.qty),
+            rate: parseDecimal(r.rate),
             cost:
               Number.isFinite(costNum) && costNum >= 0 ? costNum : null,
           };
@@ -89,7 +89,7 @@ export default function LineItemsEditor({
 
   // Live discount preview - the server re-validates and recomputes this.
   const discount = useMemo(() => {
-    const raw = Number(discountValue);
+    const raw = parseDecimal(discountValue);
     if (!discountType || !Number.isFinite(raw) || raw <= 0) {
       return { type: null as 'PERCENT' | 'AMOUNT' | null, value: 0, amount: 0 };
     }
@@ -157,7 +157,7 @@ export default function LineItemsEditor({
                 {L('t10money.itemAmountPreview')}:{' '}
                 <span className="font-bold text-ink">
                   {formatMoney(
-                    Math.round(Number(row.qty || 0) * Number(row.rate || 0) * 100) / 100,
+                    Math.round((parseDecimal(row.qty) || 0) * (parseDecimal(row.rate) || 0) * 100) / 100,
                     currency
                   )}
                 </span>
@@ -165,9 +165,9 @@ export default function LineItemsEditor({
                   // Slice 3 live margin preview: only when the typed cost
                   // parses — a blank or mistyped cost shows nothing, so a
                   // missing preview is itself the signal to check the cost.
-                  const qty = Number(row.qty);
-                  const rate = Number(row.rate);
-                  const cost = row.cost.trim() === '' ? NaN : Number(row.cost);
+                  const qty = parseDecimal(row.qty);
+                  const rate = parseDecimal(row.rate);
+                  const cost = row.cost.trim() === '' ? NaN : parseDecimal(row.cost);
                   if (
                     !Number.isFinite(qty) || qty <= 0 ||
                     !Number.isFinite(rate) || rate < 0 ||
@@ -196,6 +196,22 @@ export default function LineItemsEditor({
                 <Trash2 size={16} />
               </button>
             </div>
+            {(() => {
+              const touched =
+                row.desc.trim() !== '' || row.rate.trim() !== '' ||
+                (row.qty.trim() !== '' && row.qty.trim() !== '1');
+              const qty = parseDecimal(row.qty);
+              const rate = parseDecimal(row.rate);
+              const valid =
+                row.desc.trim().length > 0 &&
+                Number.isFinite(qty) && qty > 0 &&
+                Number.isFinite(rate) && rate >= 0;
+              return touched && !valid ? (
+                <p role="alert" className="text-xs font-semibold text-danger">
+                  {L('t10money.invalidRowWarning')}
+                </p>
+              ) : null;
+            })()}
           </div>
         ))}
       </div>
