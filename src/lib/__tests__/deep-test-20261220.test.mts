@@ -80,3 +80,13 @@ test('SettingsForm fields are controlled (hours error cannot wipe typing)', () =
   assert.ok(!src.includes('defaultValue={business.'));
   assert.ok(!src.includes('defaultChecked={business.'));
 });
+
+test('SettingsForm checkboxes remount after action return (form reset cannot flip them)', () => {
+  const src = read('src/components/SettingsForm.tsx');
+  assert.ok(src.includes('setCheckboxEpoch((n) => n + 1)'), 'epoch bumps on ok/error');
+  assert.equal(
+    (src.match(/key=\{checkboxEpoch\}/g) || []).length,
+    3,
+    'all three controlled checkboxes keyed by epoch'
+  );
+});

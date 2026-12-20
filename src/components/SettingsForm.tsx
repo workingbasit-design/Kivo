@@ -162,8 +162,21 @@ export default function SettingsForm({
       : listingStatus === 'rejected'
         ? 't10misc.settings.directoryStatusRejected'
         : 't10misc.settings.directoryStatusPending';
+  const [checkboxEpoch, setCheckboxEpoch] = useState(0);
   const [state, formAction, isPending] = useActionState<SettingsResult, FormData>(
-    updateBusinessSettings,
+    async (prev, formData) => {
+      const result = await updateBusinessSettings(prev, formData);
+      // Morning QA 2026-12-20: React resets the form element when the
+      // action returns, flipping controlled checkboxes to their default
+      // (unchecked) in the DOM while state keeps the saved value — the
+      // GST toggle looked OFF right after a successful save until reload,
+      // and a resubmit would have sent the reset DOM value. Bumping the
+      // epoch remounts just the checkboxes so `checked` re-applies from
+      // state (saved values on success, typed values on error) without
+      // touching the working-hours editor's own state.
+      setCheckboxEpoch((n) => n + 1);
+      return result;
+    },
     {}
   );
   // Controlled fields: useActionState resets the form element when the
@@ -253,6 +266,7 @@ export default function SettingsForm({
           <label className="flex items-start gap-3 cursor-pointer mt-4 min-h-[44px]">
             <input
               type="checkbox"
+              key={checkboxEpoch}
               name="gstHstRegistered"
               checked={fields.gstHstRegistered}
               onChange={(e) => setField('gstHstRegistered', e.target.checked)}
@@ -317,6 +331,7 @@ export default function SettingsForm({
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"
+              key={checkboxEpoch}
               name="directoryOptIn"
               checked={fields.directoryOptIn}
               onChange={(e) => setField('directoryOptIn', e.target.checked)}
@@ -338,6 +353,7 @@ export default function SettingsForm({
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
               type="checkbox"
+              key={checkboxEpoch}
               name="directoryHideAddress"
               checked={fields.directoryHideAddress}
               onChange={(e) => setField('directoryHideAddress', e.target.checked)}
