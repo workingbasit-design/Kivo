@@ -61,7 +61,23 @@ export default function RecurringForm({
    *  pass it still render in the user's language. */
   locale?: Locale;
 }) {
-  const [state, formAction, isPending] = useActionState(action, {});
+  // Architect audit F7 (2026-12-21): every field below is CONTROLLED and
+  // the selects carry an epoch key bumped in this wrapper on every action
+  // return (success redirects, so in practice the error path). React
+  // resets the form element when the action returns: uncontrolled inputs
+  // wiped to blank/first-customer/MONTHLY (retyping just the title then
+  // saved against the wrong customer) and the controlled schedule select
+  // reverted to NONE in the DOM, so a resubmit dropped invoice
+  // scheduling. Controlled state + epoch remount keeps DOM == state.
+  const [selectEpoch, setSelectEpoch] = useState(0);
+  const [state, formAction, isPending] = useActionState(
+    async (prev: RecurringActionResult, formData: FormData) => {
+      const result = await action(prev, formData);
+      setSelectEpoch((n) => n + 1);
+      return result;
+    },
+    {}
+  );
   // Locale: an explicit prop wins, otherwise the resolved locale (SSR-safe
   // via useSyncExternalStore — the old lazy useState cookie read rendered
   // 'en' during SSR and 'fr' on hydration, React #418, 2026-11-05).
@@ -71,6 +87,18 @@ export default function RecurringForm({
   const T = (k: string) => t(locale, `t10work.${k}`);
   const jobsL = (k: string) => t(locale, `jobs.${k}`);
   const [price, setPrice] = useState<string>(initial?.price != null ? String(initial.price) : '');
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [customerId, setCustomerId] = useState(
+    initial?.customerId ?? customers[0]?.id ?? ''
+  );
+  const [frequency, setFrequency] = useState(initial?.frequency ?? 'MONTHLY');
+  const [startDate, setStartDate] = useState(
+    initial?.startDate ?? toISODateLocal(new Date())
+  );
+  const [serviceId, setServiceId] = useState('');
+  const [time, setTime] = useState(initial?.time ?? '');
+  const [address, setAddress] = useState(initial?.address ?? '');
+  const [notes, setNotes] = useState(initial?.notes ?? '');
   // Slice 8: schedule fields are CONTROLLED (batch-2 lesson — useActionState
   // resets the form element on an action return, wiping uncontrolled inputs;
   // the day input's visibility also depends on the schedule value).
@@ -79,7 +107,6 @@ export default function RecurringForm({
     initial?.invoiceDayOfMonth != null ? String(initial.invoiceDayOfMonth) : ''
   );
 
-  const todayISO = toISODateLocal(new Date());
   const freqLabel = (f: string) =>
     f === 'WEEKLY' ? T('freqWeekly') : f === 'BIWEEKLY' ? T('freqBiweekly') : f === 'MONTHLY' ? T('freqMonthly') : f;
 
@@ -106,26 +133,31 @@ export default function RecurringForm({
         name="title"
         required
         autoFocus
-        defaultValue={initial?.title ?? ''}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
         placeholder={T('recurFormTitlePlaceholder')}
         maxLength={200}
       />
 
       <Select
+        key={`customerId-${selectEpoch}`}
         label={jobsL('customer')}
         name="customerId"
         required
-        defaultValue={initial?.customerId ?? customers[0]?.id ?? ''}
+        value={customerId}
+        onChange={(e) => setCustomerId(e.target.value)}
         options={customers.map((c) => ({ value: c.id, label: c.name }))}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Select
+          key={`frequency-${selectEpoch}`}
           label={T('recurFormFrequency')}
           hint={T('recurFormFrequencyHint')}
           name="frequency"
           required
-          defaultValue={initial?.frequency ?? 'MONTHLY'}
+          value={frequency}
+          onChange={(e) => setFrequency(e.target.value)}
           options={RECURRING_FREQUENCIES.map((f) => ({ value: f, label: freqLabel(f) }))}
         />
 
@@ -135,16 +167,21 @@ export default function RecurringForm({
           type="date"
           name="startDate"
           required
-          defaultValue={initial?.startDate ?? todayISO}
+          value={startDate}
+          onChange={(e) => setStartDate(e.target.value)}
         />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Select
+          key={`service-${selectEpoch}`}
           label={T('recurFormService')}
           hint={T('recurFormServiceHint')}
-          onChange={(e) => handleServicePick(e.target.value)}
-          defaultValue=""
+          value={serviceId}
+          onChange={(e) => {
+            setServiceId(e.target.value);
+            handleServicePick(e.target.value);
+          }}
           options={[
             { value: '', label: T('recurFormServicePick') },
             ...services.map((s) => ({
@@ -169,6 +206,7 @@ export default function RecurringForm({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Select
+          key={`invoiceSchedule-${selectEpoch}`}
           label={T('recurFormInvoiceSchedule')}
           hint={T('recurFormInvoiceScheduleHint')}
           name="invoiceSchedule"
@@ -203,7 +241,8 @@ export default function RecurringForm({
           label={jobsL('time')}
           type="text"
           name="time"
-          defaultValue={initial?.time ?? ''}
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
           placeholder="10:00 AM"
           maxLength={30}
         />
@@ -212,7 +251,8 @@ export default function RecurringForm({
           label={jobsL('address')}
           type="text"
           name="address"
-          defaultValue={initial?.address ?? ''}
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
           placeholder={T('recurFormAddressPlaceholder')}
           maxLength={500}
         />
@@ -221,7 +261,8 @@ export default function RecurringForm({
       <Textarea
         label={`${jobsL('notes')} (${T('formOptional')})`}
         name="notes"
-        defaultValue={initial?.notes ?? ''}
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
         rows={3}
         maxLength={2000}
         placeholder={T('recurFormNotesPlaceholder')}

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { rateLimitDurable } from '@/lib/rate-limit-durable';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 
@@ -19,14 +18,18 @@ export async function GET(req: Request) {
   const originCheck = checkSameOrigin(req);
   if (!originCheck.ok) return originForbidden(originCheck.reason);
 
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!session || !businessId) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // S1: every technician's live GPS is a dispatcher view (VIEW_ALL_JOBS);
+  // a technician must not track the whole crew.
+  const auth = await authedBusinessId(['OWNER', 'ADMIN', 'DISPATCHER']);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Unauthorized' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
   }
+  const businessId = auth.businessId;
 
-  const rl = await rateLimitDurable(`gps-latest:${session.user.id}`, LATEST_LIMIT);
+  const rl = await rateLimitDurable(`gps-latest:${auth.userId}`, LATEST_LIMIT);
   if (!rl.ok) {
     return NextResponse.json(
       { error: 'Too many requests - please slow down.' },

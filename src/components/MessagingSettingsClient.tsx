@@ -36,6 +36,21 @@ const TOGGLES = [
   'reviewRequest',
 ] as const;
 
+/** Editable automations-form state, seeded from a dashboard snapshot. */
+function settingsFormFrom(s: Dashboard['settings']) {
+  return {
+    reminder24h: s.reminder24h,
+    reminderDayOf: s.reminderDayOf,
+    invoiceDue: s.invoiceDue,
+    invoiceOverdue: s.invoiceOverdue,
+    quoteFollowup: s.quoteFollowup,
+    reviewRequest: s.reviewRequest,
+    quietStartHour: String(s.quietStartHour),
+    quietEndHour: String(s.quietEndHour),
+    dryRun: s.dryRun,
+  };
+}
+
 function QuotaBar({ used, limit, label }: { used: number; limit: number; label: string }) {
   const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
   const exhausted = used >= limit;
@@ -67,7 +82,34 @@ export default function MessagingSettingsClient({
   const [dash, setDash] = useState(initial);
   const [waState, waAction] = useActionState(connectWhatsAppAction, {});
   const [emState, emAction] = useActionState(connectEmailAction, {});
-  const [saveState, saveAction] = useActionState(saveMessagingSettingsAction, {});
+  // Architect audit F3 (2026-12-21, live-proven on all 7 toggles): the
+  // automations form was uncontrolled (defaultChecked/defaultValue bound
+  // to the never-refreshed `dash` snapshot), so the post-action form
+  // reset reverted every toggle/quiet-hour/dryRun in the DOM to its
+  // pre-save value while the persisted value was correct — and a
+  // resubmit silently reverted the save, including dryRun. The fields
+  // are now controlled from `settingsForm`, the checkboxes/quiet-hour
+  // inputs carry an epoch key bumped in the wrapper on every return
+  // (controlled checkbox DOM still reverts on the reset), and a
+  // successful save refreshes the dashboard snapshot and re-seeds
+  // `settingsForm` from the persisted values, so DOM == persisted and
+  // the mode banner / run confirmation read the new dryRun too.
+  const [settingsForm, setSettingsForm] = useState(() =>
+    settingsFormFrom(initial.settings)
+  );
+  const [settingsEpoch, setSettingsEpoch] = useState(0);
+  const [saveState, saveAction] = useActionState(
+    async (
+      prev: { error?: string; ok?: boolean },
+      formData: FormData
+    ) => {
+      const result = await saveMessagingSettingsAction(prev, formData);
+      setSettingsEpoch((n) => n + 1);
+      if (result.ok) void refreshSettings();
+      return result;
+    },
+    {}
+  );
   const [running, startRun] = useTransition();
   const [report, setReport] = useState<Awaited<ReturnType<typeof previewMessagingAction>>['report'] | null>(null);
   const [reportKind, setReportKind] = useState<'preview' | 'run' | null>(null);
@@ -103,6 +145,23 @@ export default function MessagingSettingsClient({
 
   async function refresh() {
     setDash(await getMessagingDashboard());
+  }
+
+  // After a successful settings save: pull the persisted snapshot back in
+  // and re-seed the controlled form from it (F3). The epoch bump remounts
+  // the checkboxes/quiet-hour inputs so the re-seeded values land in the
+  // DOM even where they match the typed values. If the refresh fails the
+  // typed state (already remounted by the wrapper's epoch bump) stands —
+  // it equals what was just saved.
+  async function refreshSettings() {
+    try {
+      const fresh = await getMessagingDashboard();
+      setDash(fresh);
+      setSettingsForm(settingsFormFrom(fresh.settings));
+      setSettingsEpoch((n) => n + 1);
+    } catch {
+      // Keep the typed values; see above.
+    }
   }
 
   async function doDisconnect(channel: 'WHATSAPP' | 'EMAIL') {
@@ -330,8 +389,12 @@ export default function MessagingSettingsClient({
               >
                 <input
                   type="checkbox"
+                  key={`${key}-${settingsEpoch}`}
                   name={key}
-                  defaultChecked={s[key]}
+                  checked={settingsForm[key]}
+                  onChange={(e) =>
+                    setSettingsForm((f) => ({ ...f, [key]: e.target.checked }))
+                  }
                   className="mt-1 h-4 w-4 rounded-md border-line-strong accent-ok"
                 />
                 <span>
@@ -356,22 +419,30 @@ export default function MessagingSettingsClient({
                 <label className="text-xs text-ink-2">
                   {t(locale, 'messaging.quietStart')}{' '}
                   <input
+                    key={`quietStartHour-${settingsEpoch}`}
                     name="quietStartHour"
                     type="number"
                     min={0}
                     max={23}
-                    defaultValue={s.quietStartHour}
+                    value={settingsForm.quietStartHour}
+                    onChange={(e) =>
+                      setSettingsForm((f) => ({ ...f, quietStartHour: e.target.value }))
+                    }
                     className="input w-20"
                   />
                 </label>
                 <label className="text-xs text-ink-2">
                   {t(locale, 'messaging.quietEnd')}{' '}
                   <input
+                    key={`quietEndHour-${settingsEpoch}`}
                     name="quietEndHour"
                     type="number"
                     min={0}
                     max={23}
-                    defaultValue={s.quietEndHour}
+                    value={settingsForm.quietEndHour}
+                    onChange={(e) =>
+                      setSettingsForm((f) => ({ ...f, quietEndHour: e.target.value }))
+                    }
                     className="input w-20"
                   />
                 </label>
@@ -380,8 +451,12 @@ export default function MessagingSettingsClient({
             <label className="flex items-start gap-3 rounded-xl border border-warn-line bg-warn-bg/60 px-3 py-2.5 cursor-pointer">
               <input
                 type="checkbox"
+                key={`dryRun-${settingsEpoch}`}
                 name="dryRun"
-                defaultChecked={s.dryRun}
+                checked={settingsForm.dryRun}
+                onChange={(e) =>
+                  setSettingsForm((f) => ({ ...f, dryRun: e.target.checked }))
+                }
                 className="mt-1 h-4 w-4 rounded-md border-line-strong accent-warn"
               />
               <span>

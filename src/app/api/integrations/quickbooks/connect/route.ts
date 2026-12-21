@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { rateLimitDurable, AUTH_LIMIT } from '@/lib/rate-limit-durable';
 import { buildAuthorizeUrl } from '@/lib/quickbooks';
 import crypto from 'crypto';
@@ -24,10 +23,12 @@ export function quickbooksRedirectUri(origin: string): string {
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  if (!membership?.businessId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // S1: connecting the business's accounting system is OWNER/ADMIN.
+  const auth = await authedBusinessId(['OWNER', 'ADMIN']);
+  if (!auth.ok) {
+    return NextResponse.redirect(
+      new URL(auth.status === 401 ? '/login' : '/settings?quickbooks=forbidden', req.url)
+    );
   }
 
   const ip = clientIpFromHeaders(req.headers);

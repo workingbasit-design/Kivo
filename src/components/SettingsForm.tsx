@@ -173,7 +173,11 @@ export default function SettingsForm({
       // and a resubmit would have sent the reset DOM value. Bumping the
       // epoch remounts just the checkboxes so `checked` re-applies from
       // state (saved values on success, typed values on error) without
-      // touching the working-hours editor's own state.
+      // touching the working-hours editor's own state. The taxRegion and
+      // timezone selects carry the same epoch key (architect audit F1,
+      // 2026-12-21): controlled selects revert to their first option in
+      // the DOM on the same reset, so a second save would silently
+      // change the tax province / timezone.
       setCheckboxEpoch((n) => n + 1);
       return result;
     },
@@ -229,6 +233,7 @@ export default function SettingsForm({
 
           <div className="grid sm:grid-cols-2 gap-4">
             <Select
+              key={`taxRegion-${checkboxEpoch}`}
               label={t('t10misc.settings.provinceLabel')}
               hint={t('t10misc.settings.provinceHint')}
               name="taxRegion"
@@ -379,6 +384,7 @@ export default function SettingsForm({
         />
 
         <Select
+          key={`timezone-${checkboxEpoch}`}
           label={t('t10misc.settings.timezoneLabel')}
           hint={t('t10misc.settings.timezoneHint')}
           name="timezone"

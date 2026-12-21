@@ -564,22 +564,13 @@ export async function runMessagingCycle(
     locale: localeOf(q.customer.preferredLocale),
   });
 
-  // Existing public pay links for invoices (only already-issued tokens - the
-  // cycle never mints new public URLs on its own).
-  // P1.0-D Tier C: pay-link tokens must stay complete or older invoices lose their links. Follow-up: filter expired tokens.
-  const shareTokens = await prisma.shareToken.findMany({
-    where: { businessId, type: 'INVOICE', revokedAt: null, invoiceId: { not: null } },
-    select: { token: true, invoiceId: true, expiresAt: true },
-  });
-  const baseUrl = process.env.APP_BASE_URL ?? '';
-  const payLinkFor = (invoiceId: string): string | null => {
-    const t = shareTokens.find(
-      (s) => s.invoiceId === invoiceId && (!s.expiresAt || s.expiresAt > now)
-    );
-    if (!t || !baseUrl) return null;
-    return `${baseUrl}/i/${t.token}`;
-  };
-
+  // S5 (2026-12-21): no pay link is attached. ShareToken.token stores
+  // the SHA-256 hash, so building /i/<stored value> produced a dead
+  // link in every reminder. The cycle never mints new public URLs on
+  // its own, and issuing a fresh token here would revoke the share
+  // link already emailed to the customer - so the link is omitted
+  // (templates render without it) until issuance can add a token
+  // without revoking existing ones.
   const candidates = buildMessageCandidates({
     now,
     timeZone,
@@ -589,7 +580,6 @@ export async function runMessagingCycle(
     quotes: quotes.map(toSchedQuote),
     alreadySentKeys,
     businessName: business.name,
-    payLinkFor,
   });
 
   const report: CycleReport = {

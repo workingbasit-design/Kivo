@@ -12,8 +12,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { LIST_MAX_SIZE } from '@/lib/list-page';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { WEBHOOK_EVENTS, generateWebhookSecret, type WebhookEvent } from '@/lib/webhooks';
@@ -46,11 +45,10 @@ function guard(req: Request) {
   return null;
 }
 
-async function authedBusinessId() {
-  const session = await getSession();
-  if (!session) return null;
-  const membership = await getActiveMembershipForUser(session.user.id);
-  return membership?.businessId ?? null;
+// S1: OWNER/ADMIN only — webhook endpoints (event payloads + signing secret) are integrations/settings, which
+// DISPATCHER (no money settings) and TECHNICIAN (no settings) must not reach.
+async function authed() {
+  return authedBusinessId(['OWNER', 'ADMIN']);
 }
 
 async function limited(businessId: string): Promise<NextResponse | null> {
@@ -89,16 +87,28 @@ async function listData(businessId: string) {
 export async function GET(req: Request) {
   const g = guard(req);
   if (g) return g;
-  const businessId = await authedBusinessId();
-  if (!businessId) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
+  const auth = await authed();
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Not signed in.' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
+  }
+  const businessId = auth.businessId;
   return NextResponse.json({ data: await listData(businessId) });
 }
 
 export async function POST(req: Request) {
   const g = guard(req);
   if (g) return g;
-  const businessId = await authedBusinessId();
-  if (!businessId) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
+  const auth = await authed();
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Not signed in.' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
+  }
+  const businessId = auth.businessId;
   const l = await limited(businessId);
   if (l) return l;
 
@@ -148,8 +158,14 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const g = guard(req);
   if (g) return g;
-  const businessId = await authedBusinessId();
-  if (!businessId) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
+  const auth = await authed();
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Not signed in.' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
+  }
+  const businessId = auth.businessId;
   const l = await limited(businessId);
   if (l) return l;
 
@@ -175,8 +191,14 @@ export async function PATCH(req: Request) {
 export async function DELETE(req: Request) {
   const g = guard(req);
   if (g) return g;
-  const businessId = await authedBusinessId();
-  if (!businessId) return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
+  const auth = await authed();
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Not signed in.' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
+  }
+  const businessId = auth.businessId;
   const l = await limited(businessId);
   if (l) return l;
 

@@ -62,7 +62,7 @@ test('Tier C: completeness-required reads are pinned uncapped, with reasons', ()
     ['src/app/actions/accounting-export.ts', 1],
     ['src/app/actions/imports.ts', 6],
     ['src/app/actions/marketing.ts', 1],
-    ['src/lib/messaging/engine.ts', 2],
+    ['src/lib/messaging/engine.ts', 1], // was 2; S5 removed the pay-link shareToken read
     ['src/lib/workflows.ts', 1],
     ['src/app/api/cron/recurring/route.ts', 1],
     ['src/app/api/cron/workflows/route.ts', 1],

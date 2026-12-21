@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { getCustomerPaymentSummary } from '@/lib/customer-payment-summary';
 
 /**
@@ -17,12 +16,17 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // S1: outstanding balances / payment history are money data
+  // (SEE_PRICES). Callers: invoice form (dispatcher creates invoices)
+  // and the customer card — technicians get 403, no money.
+  const auth = await authedBusinessId(['OWNER', 'ADMIN', 'DISPATCHER']);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Unauthorized' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
   }
+  const businessId = auth.businessId;
   const { id: customerId } = await params;
   const customer = await prisma.customer.findFirst({
     where: { id: customerId, businessId },

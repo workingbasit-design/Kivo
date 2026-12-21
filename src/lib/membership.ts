@@ -18,7 +18,7 @@ import { prisma } from './prisma.ts';
 import { unsafeUnscoped } from './tenant-guard.ts';
 // NOTE: '@/' alias (not a relative './auth.ts') so the test stub loaders
 // (which stub the '@\/lib\/auth' specifier) keep intercepting this in tests.
-import { requireAuth } from '@/lib/auth';
+import { getSession, requireAuth } from '@/lib/auth';
 
 export const MEMBERSHIP_ROLES = ['OWNER', 'ADMIN', 'DISPATCHER', 'TECHNICIAN'] as const;
 export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
@@ -143,5 +143,51 @@ export async function requireMembership(
     businessId,
     role: membership.role as MembershipRole,
     membershipId: membership.id,
+  };
+}
+
+export type AuthedBusiness =
+  | {
+      ok: true;
+      businessId: string;
+      userId: string;
+      role: MembershipRole;
+      membershipId: string;
+      totpEnabled: boolean;
+    }
+  | { ok: false; status: 401 | 403 };
+
+/**
+ * API-route authorization (S1, 2026-12-21 architect audit): resolve the
+ * session's ACTIVE membership and require one of `allowedRoles`.
+ *
+ * Unlike requireMembership() this never redirects/throws for a missing
+ * session or a wrong role — API routes turn `{ ok: false, status }` into
+ * their own 401/403 JSON or redirect, preserving each route's existing
+ * unauthenticated behaviour. An empty `allowedRoles` means "any ACTIVE
+ * member" (still fail-closed on unknown role strings). A DB outage still
+ * throws DatabaseUnavailableError out of getSession(), by design: an
+ * outage must never look like a logout or a role denial.
+ */
+export async function authedBusinessId(
+  allowedRoles: readonly MembershipRole[] = []
+): Promise<AuthedBusiness> {
+  const session = await getSession();
+  if (!session) return { ok: false, status: 401 };
+  const membership = await getActiveMembershipForUser(session.user.id);
+  if (!membership) return { ok: false, status: 401 };
+  if (!isMembershipRole(membership.role)) return { ok: false, status: 403 };
+  if (allowedRoles.length > 0 && !allowedRoles.includes(membership.role)) {
+    return { ok: false, status: 403 };
+  }
+  return {
+    ok: true,
+    businessId: membership.businessId,
+    userId: session.user.id,
+    role: membership.role,
+    membershipId: membership.id,
+    totpEnabled: Boolean(
+      (session.user as { totpEnabled?: boolean }).totpEnabled
+    ),
   };
 }

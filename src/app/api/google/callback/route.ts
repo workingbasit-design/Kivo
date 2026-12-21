@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { prisma } from '@/lib/prisma';
 import { encryptSecret } from '@/lib/crypto';
 import {
@@ -19,12 +18,14 @@ import { GOOGLE_BP_STATE_COOKIE } from '../connect/route';
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // S1: OWNER/ADMIN, same gate as connect (tokens are stored here).
+  const auth = await authedBusinessId(['OWNER', 'ADMIN']);
+  if (!auth.ok) {
+    return NextResponse.redirect(
+      new URL(auth.status === 401 ? '/login' : '/reviews?google=forbidden', req.url)
+    );
   }
+  const businessId = auth.businessId;
 
   const denied = (reason: string) => {
     const res = NextResponse.redirect(new URL(`/reviews?google=${reason}`, req.url));

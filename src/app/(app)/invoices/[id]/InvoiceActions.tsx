@@ -71,8 +71,35 @@ export default function InvoiceActions({
    */
   payments?: { id: string; status: string; amountCents: number | bigint }[];
 }) {
+  // Architect audit F6 (2026-12-21): the record-payment fields were
+  // uncontrolled, so an error return (e.g. amount exceeds balance) reset
+  // the form element — typed partial amount back to the FULL remaining
+  // balance, provider back to CASH, txn ref wiped — and a resubmit
+  // recorded the full payment. Amount/provider/txn are now controlled
+  // (state survives the reset) and the provider select carries an epoch
+  // key bumped in this wrapper on every return, because controlled
+  // select DOM still reverts to its first option on the reset.
+  const [providerEpoch, setProviderEpoch] = useState(0);
+  const [payAmount, setPayAmount] = useState(String(remaining));
+  const [payProvider, setPayProvider] = useState<string>('CASH');
+  const [payTxnRef, setPayTxnRef] = useState('');
+  // After a successful (partial) payment the page revalidates with a new
+  // remaining balance: re-seed the amount to the new balance and clear
+  // the txn ref, exactly what the old uncontrolled defaultValue + form
+  // reset produced. An error return leaves `remaining` unchanged, so the
+  // typed values above are kept for the retry.
+  const [prevRemaining, setPrevRemaining] = useState(remaining);
+  if (remaining !== prevRemaining) {
+    setPrevRemaining(remaining);
+    setPayAmount(String(remaining));
+    setPayTxnRef('');
+  }
   const [payState, payAction, payPending] = useActionState<ActionResult, FormData>(
-    recordPayment,
+    async (prev, formData) => {
+      const result = await recordPayment(prev, formData);
+      setProviderEpoch((n) => n + 1);
+      return result;
+    },
     {}
   );
   // 2026-11-06 deep test: a rapid double-click on "Record payment" recorded
@@ -160,17 +187,22 @@ export default function InvoiceActions({
               inputMode="decimal"
               pattern="[0-9]*\.?[0-9]*"
               required
-              defaultValue={remaining}
+              value={payAmount}
+              onChange={(e) => setPayAmount(e.target.value)}
             />
             <Select
+              key={`provider-${providerEpoch}`}
               label={t(locale, 't10money.invMode')}
               name="provider"
-              defaultValue="CASH"
+              value={payProvider}
+              onChange={(e) => setPayProvider(e.target.value)}
               options={PROVIDERS.map((p) => ({ value: p, label: providerLabel(p, locale) }))}
             />
             <Input
               label={t(locale, 't10money.invTxnRef')}
               name="transactionId"
+              value={payTxnRef}
+              onChange={(e) => setPayTxnRef(e.target.value)}
               maxLength={200}
               placeholder={t(locale, 't10money.invTxnPlaceholder')}
             />

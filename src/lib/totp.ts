@@ -11,6 +11,30 @@
 import { createHmac, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000; // a TOTP login challenge lives 5 minutes
+export const TOTP_CHALLENGE_TTL_SECONDS = CHALLENGE_TTL_MS / 1000;
+
+/**
+ * S2: cookie carrying the signed challenge from the Google OAuth callback
+ * (a redirect, so it cannot return the challenge in action state like the
+ * password login does) to the /login/totp page. HttpOnly; the page reads
+ * it server-side. Path-scoped to the TOTP page.
+ */
+export const TOTP_CHALLENGE_COOKIE = 'totp_challenge';
+/**
+ * S2: a verified-email Google link for a TOTP-enabled account is only
+ * attached AFTER the TOTP step passes. The callback parks
+ * `${userId}:${googleSub}` here; verifyTotpLogin consumes it on success.
+ * The cookie alone grants nothing — consumption requires a valid TOTP
+ * code for that exact userId first.
+ */
+export const GOOGLE_PENDING_LINK_COOKIE = 'google_pending_link';
+
+/** Pure S2 decision: does this account need a TOTP challenge before a session? */
+export function needsTotpChallenge(
+  user: { totpEnabled?: boolean | null } | null | undefined
+): boolean {
+  return user?.totpEnabled === true;
+}
 
 function challengeKey(): Buffer {
   const raw = process.env.ENCRYPTION_KEY || process.env.MESSAGING_ENC_KEY;

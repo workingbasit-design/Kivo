@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { prisma } from '@/lib/prisma';
 import { centsToDollars, formatCents } from '@/lib/money';
 import { rateLimitDurable } from '@/lib/rate-limit-durable';
@@ -36,13 +35,16 @@ function summarize(outcomes: SyncOutcome[]) {
  * response carries the per-entity summary - nothing vanishes quietly.
  */
 export async function POST(req: Request) {
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
+  // S1: OWNER/ADMIN only — pushing customers/invoices/payments to QuickBooks is an integrations/money action.
+  const auth = await authedBusinessId(['OWNER', 'ADMIN']);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Not signed in.' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
   }
-  if (!checkSameOrigin(req)) return originForbidden();
+  const businessId = auth.businessId;
+  if (!checkSameOrigin(req).ok) return originForbidden();
 
   const rl = await rateLimitDurable(`qb-sync:${businessId}`, SYNC_LIMIT);
   if (!rl.ok) {

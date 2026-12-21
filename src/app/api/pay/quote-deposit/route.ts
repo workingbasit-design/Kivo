@@ -6,7 +6,7 @@ import { createCheckoutSession, type CheckoutSessionResult } from '@/lib/stripe'
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { withRetry, newIdempotencyKey } from '@/lib/retry';
 import { clientIpFromHeaders } from '@/lib/client-ip';
-import { unsafeUnscoped } from '@/lib/tenant-guard';
+import { resolveShareToken } from '@/lib/share';
 
 async function rateLimited(): Promise<boolean> {
   const h = await headers();
@@ -45,29 +45,23 @@ export async function POST(req: Request) {
   if (!token) return NextResponse.json({ error: 'Bad request.' }, { status: 400 });
 
   // Public payment entry point: the 256-bit token IS the authorization.
-  // The business is learned from the resolved row, so no tenant scope can
-  // exist before this lookup; the token row is usability-checked
-  // (revokedAt/expiresAt) before anything renders.
-  const share = await unsafeUnscoped('pay:quote-deposit:resolveShare', (db) =>
-    db.shareToken.findFirst({
-      where: {
-        token,
-        type: 'QUOTE',
-        revokedAt: null,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-      },
-      include: {
-        quote: {
+  // S5 (2026-12-21): resolveShareToken hashes the incoming token before
+  // lookup (the DB stores SHA-256 hashes). The old raw-token lookup
+  // never matched a real link - and would have accepted the stored
+  // hash itself as a pay capability. The quote fetch is then scoped
+  // by the resolved row's businessId.
+  const resolved = await resolveShareToken(token, 'QUOTE');
+  const quote =
+    resolved.ok && resolved.rec.quoteId
+      ? await prisma.quote.findFirst({
+          where: { id: resolved.rec.quoteId, businessId: resolved.rec.businessId },
           include: {
             business: { include: { stripeConnection: true } },
             customer: { select: { email: true } },
             deposits: { where: { status: 'COMPLETED' }, select: { amountCents: true } },
           },
-        },
-      },
-    })
-  );
-  const quote = share?.quote;
+        })
+      : null;
   if (!quote) {
     return NextResponse.json({ error: 'This payment link is invalid or expired.' }, { status: 404 });
   }

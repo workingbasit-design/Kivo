@@ -39,6 +39,15 @@ export default function NotificationSettingsForm({
   const [values, setValues] = useState<NotificationSettings>(initial);
   const [instant, setInstant] = useState(instantOn);
   const [saved, setSaved] = useState(false);
+  // Architect audit F2 (2026-12-21, live-proven on notify_instant): React
+  // resets the form element when the function action returns, flipping
+  // these controlled checkboxes to unchecked in the DOM while state keeps
+  // the saved values — every toggle looked OFF right after a save, and a
+  // resubmit would post none of them (missing = off server-side), turning
+  // every notification off. Bumping the epoch in the action wrapper (on
+  // every return, success or error) remounts the checkboxes so `checked`
+  // re-applies from state. Same pattern as SettingsForm (27e73d6a).
+  const [checkboxEpoch, setCheckboxEpoch] = useState(0);
 
   const toggle = (key: NotificationType) =>
     setValues((v) => ({ ...v, [key]: !v[key] }));
@@ -56,6 +65,7 @@ export default function NotificationSettingsForm({
       <form
         action={async (formData: FormData) => {
           await saveNotificationSettingsAction(formData);
+          setCheckboxEpoch((n) => n + 1);
           setSaved(true);
           toast.success(savedMessage);
         }}
@@ -67,6 +77,7 @@ export default function NotificationSettingsForm({
         <label className="flex items-start gap-3 rounded-xl px-3 py-3 min-h-[52px] cursor-pointer hover:bg-surface-2 transition-colors border-b border-line mb-1">
           <input
             type="checkbox"
+            key={`notify_instant-${checkboxEpoch}`}
             name="notify_instant"
             checked={instant}
             onChange={() => setInstant((v) => !v)}
@@ -88,6 +99,7 @@ export default function NotificationSettingsForm({
           >
             <input
               type="checkbox"
+              key={`notify_${key}-${checkboxEpoch}`}
               name={`notify_${key}`}
               checked={values[key]}
               onChange={() => toggle(key)}

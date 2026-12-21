@@ -188,6 +188,9 @@ export const prisma = {
   $transaction: async (fn) => fn(prisma),
 };
 
+export async function getSession() {
+  try { return await requireAuth(); } catch { return null; }
+}
 export async function requireAuth() {
   return { businessId: 'biz-1', user: { id: 'user-1' } };
 }

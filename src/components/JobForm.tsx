@@ -84,7 +84,23 @@ export default function JobForm({
    *  edit pages, where the back link already covers it. */
   onCancel?: () => void;
 }) {
-  const [state, formAction, isPending] = useActionState(action, {});
+  // Architect audit F4 (2026-12-21): controlled fields survive the
+  // post-action form reset in state, but controlled checkbox/select DOM
+  // reverts (noCharge unchecked, customer/property/crew back to their
+  // first option) and a resubmit sends the reset DOM values — silently
+  // charging a no-charge job or unlinking property/crew. Bumping the
+  // epoch in the wrapper (every return; success redirects, so in
+  // practice the error path) remounts those controls so `checked`/`value`
+  // re-apply from state. Same pattern as SettingsForm (27e73d6a).
+  const [controlEpoch, setControlEpoch] = useState(0);
+  const [state, formAction, isPending] = useActionState(
+    async (prev: JobActionResult, formData: FormData) => {
+      const result = await action(prev, formData);
+      setControlEpoch((n) => n + 1);
+      return result;
+    },
+    {}
+  );
   // Locale: an explicit prop wins, otherwise the resolved locale (SSR-safe
   // via useSyncExternalStore — the old lazy useState cookie read rendered
   // 'en' during SSR and 'fr' on hydration, React #418 on /jobs/new, 2026-11-05).
@@ -165,8 +181,8 @@ export default function JobForm({
   const showNewCustomer = customerChoice === '__NEW__';
   // Service properties for the picker: server-provided on the edit page,
   // otherwise the live refresh above. Filtered to the selected customer.
-  // The picker is uncontrolled (defaultValue) and remounts on customer
-  // change (key), so switching customers always clears the link — a
+  // The picker remounts on customer change and on the post-action epoch
+  // bump (key), so switching customers always clears the link — a
   // property belongs to exactly one customer.
   const effectiveProperties = (properties ?? liveProperties).filter(
     (p) => p.customerId === customerChoice
@@ -210,6 +226,7 @@ export default function JobForm({
       />
 
       <Select
+        key={`customerId-${controlEpoch}`}
         label={jobsL('customer')}
         name="customerId"
         required
@@ -224,7 +241,7 @@ export default function JobForm({
 
       {!showNewCustomer && (
         <Select
-          key={customerChoice}
+          key={`${customerChoice}-${controlEpoch}`}
           label={jobsL('serviceProperty')}
           name="propertyId"
           // Controlled like every other field so a failed submit cannot
@@ -327,6 +344,7 @@ export default function JobForm({
           <label className="mt-3 flex items-start gap-2.5 cursor-pointer min-h-[44px]">
             <input
               type="checkbox"
+              key={`noCharge-${controlEpoch}`}
               name="noCharge"
               checked={noCharge}
               onChange={(e) => setNoCharge(e.target.checked)}
@@ -364,6 +382,7 @@ export default function JobForm({
         />
         {crews && crews.length > 0 && (
           <Select
+            key={`crewId-${controlEpoch}`}
             label={crewsL('jobCrewOptional')}
             name="crewId"
             value={crewValue}

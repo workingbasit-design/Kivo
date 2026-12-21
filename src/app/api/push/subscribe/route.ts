@@ -5,6 +5,7 @@ import { getActiveMembershipForUser } from '@/lib/membership';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { unsafeUnscoped } from '@/lib/tenant-guard';
+import { assertPublicUrl, SsrfError } from '@/lib/ssrf';
 
 const subscribeSchema = z.object({
   endpoint: z.string().trim().url().max(2000),
@@ -53,6 +54,17 @@ export async function POST(req: NextRequest) {
   }
 
   const { endpoint, keys } = parsed.data;
+  // S3: the endpoint is later POSTed to server-side (lib/webpush.ts sends
+  // the payload + VAPID JWT), so an arbitrary URL here is blind SSRF.
+  // Real push services are https on public hosts — require exactly that.
+  try {
+    await assertPublicUrl(endpoint, { httpsOnly: true });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof SsrfError ? `Endpoint rejected: ${err.message}` : 'Endpoint rejected.' },
+      { status: 400 }
+    );
+  }
   // P1.0 (S-A3): endpoint is the device's unique push URL (unguessable),
   // but it is @unique — so an upsert keyed ONLY by endpoint would let any
   // authenticated user rebind another business's device to their own

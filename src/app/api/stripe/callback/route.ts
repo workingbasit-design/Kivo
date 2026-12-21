@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { prisma } from '@/lib/prisma';
 import { exchangeConnectCode, getConnectAccountStatus } from '@/lib/stripe';
 
@@ -16,12 +15,16 @@ export async function GET(req: NextRequest) {
   const fail = (reason: string) =>
     NextResponse.redirect(new URL(`/settings/payments?stripe=${reason}`, req.url));
 
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // S1: OWNER-only, same gate as /api/stripe/connect — the callback is
+  // where the account id is actually stored, so it must not trust that
+  // the connect step was the one that started this flow.
+  const auth = await authedBusinessId(['OWNER']);
+  if (!auth.ok) {
+    return NextResponse.redirect(
+      new URL(auth.status === 401 ? '/login' : '/settings/payments?stripe=forbidden', req.url)
+    );
   }
+  const businessId = auth.businessId;
 
   if (url.searchParams.get('error')) return fail('denied');
 
@@ -47,6 +50,16 @@ export async function GET(req: NextRequest) {
 
   const status = await getConnectAccountStatus(secret, exchanged.stripeUserId);
 
+  // S1: a swapped Stripe account must not inherit the previous account's
+  // live-mode confirmation — the owner re-confirms live charges for the
+  // new account explicitly (actions/stripe.ts confirmLiveCharges).
+  const existing = await prisma.stripeConnection.findUnique({
+    where: { businessId },
+    select: { stripeAccountId: true },
+  });
+  const accountChanged =
+    existing !== null && existing.stripeAccountId !== exchanged.stripeUserId;
+
   await prisma.stripeConnection.upsert({
     where: { businessId },
     create: {
@@ -59,6 +72,7 @@ export async function GET(req: NextRequest) {
     },
     update: {
       stripeAccountId: exchanged.stripeUserId,
+      ...(accountChanged ? { liveConfirmedAt: null } : {}),
       livemode: exchanged.livemode === true,
       chargesEnabled: status.chargesEnabled === true,
       payoutsEnabled: status.payoutsEnabled === true,

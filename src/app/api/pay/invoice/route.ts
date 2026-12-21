@@ -5,7 +5,8 @@ import { createCheckoutSession, type CheckoutSessionResult } from '@/lib/stripe'
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { withRetry, newIdempotencyKey } from '@/lib/retry';
 import { clientIpFromHeaders } from '@/lib/client-ip';
-import { unsafeUnscoped } from '@/lib/tenant-guard';
+import { prisma } from '@/lib/prisma';
+import { resolveShareToken } from '@/lib/share';
 
 async function rateLimited(): Promise<boolean> {
   const h = await headers();
@@ -44,29 +45,23 @@ export async function POST(req: Request) {
   if (!token) return NextResponse.json({ error: 'Bad request.' }, { status: 400 });
 
   // Public payment entry point: the 256-bit token IS the authorization.
-  // The business is learned from the resolved row, so no tenant scope can
-  // exist before this lookup; the token row is usability-checked
-  // (revokedAt/expiresAt) before anything renders.
-  const share = await unsafeUnscoped('pay:invoice:resolveShare', (db) =>
-    db.shareToken.findFirst({
-      where: {
-        token,
-        type: 'INVOICE',
-        revokedAt: null,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-      },
-      include: {
-        invoice: {
+  // S5 (2026-12-21): resolveShareToken hashes the incoming token before
+  // lookup (the DB stores SHA-256 hashes). The old raw-token lookup
+  // never matched a real link - and would have accepted the stored
+  // hash itself as a pay capability. The invoice fetch is then scoped
+  // by the resolved row's businessId.
+  const resolved = await resolveShareToken(token, 'INVOICE');
+  const invoice =
+    resolved.ok && resolved.rec.invoiceId
+      ? await prisma.invoice.findFirst({
+          where: { id: resolved.rec.invoiceId, businessId: resolved.rec.businessId },
           include: {
             business: { include: { stripeConnection: true } },
             customer: { select: { email: true } },
             payments: { where: { status: 'COMPLETED' }, select: { amountCents: true } },
           },
-        },
-      },
-    })
-  );
-  const invoice = share?.invoice;
+        })
+      : null;
   if (!invoice) {
     return NextResponse.json({ error: 'This payment link is invalid or expired.' }, { status: 404 });
   }

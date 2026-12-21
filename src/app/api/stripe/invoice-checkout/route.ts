@@ -81,21 +81,13 @@ export async function POST(req: Request) {
   }
 
   const base = process.env.APP_BASE_URL ?? new URL(req.url).origin;
-  // Land the customer on their public invoice portal after paying when a
-  // share link exists; otherwise fall back to the owner's invoice page.
-  const share = await prisma.shareToken.findFirst({
-    where: {
-      invoiceId: invoice.id,
-      businessId,
-      type: 'INVOICE',
-      revokedAt: null,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-    },
-    select: { token: true },
-    orderBy: { createdAt: 'desc' },
-  });
-  const successUrl = share ? `${base}/i/${share.token}?paid=1` : `${base}/invoices/${invoice.id}`;
-  const cancelUrl = share ? `${base}/i/${share.token}` : `${base}/invoices/${invoice.id}`;
+  // S5 (2026-12-21): ShareToken.token stores the SHA-256 hash, so a
+  // /i/<stored value> URL is a dead link (and must never be built).
+  // Issuing a fresh token here would revoke the customer's existing
+  // emailed share link, so we deliberately omit the public link and
+  // land on the owner's invoice page, as when no share link exists.
+  const successUrl = `${base}/invoices/${invoice.id}`;
+  const cancelUrl = `${base}/invoices/${invoice.id}`;
 
   const locale = await getLocale();
   const created = await createInvoiceCheckout({

@@ -47,6 +47,9 @@ export const prisma = {
 };
 
 // @/lib/auth
+export async function getSession() {
+  try { return await requireAuth(); } catch { return null; }
+}
 export async function requireAuth() {
   return { user: testUser, businessId: testBusinessId, role: 'OWNER' };
 }

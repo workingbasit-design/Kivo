@@ -1,6 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { cookies } from 'next/headers';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { requireAuth, createSession } from '@/lib/auth';
@@ -13,6 +14,8 @@ import {
   generateBackupCodes,
   consumeBackupCode,
   verifyTotpChallenge,
+  TOTP_CHALLENGE_COOKIE,
+  GOOGLE_PENDING_LINK_COOKIE,
 } from '@/lib/totp';
 
 export type TotpResult = {
@@ -95,6 +98,31 @@ export async function disableTotp(password: string): Promise<TotpResult> {
 }
 
 /**
+ * S2: after a successful TOTP step, attach a parked Google link (set by
+ * the Google callback for a TOTP-enabled account) and clear both cookies.
+ * Only ever runs after the code verified for this exact userId, so the
+ * cookie value alone can never link an identity. Best-effort: a link
+ * failure (e.g. googleId already attached elsewhere) must not block login.
+ */
+async function consumeGooglePendingLink(userId: string): Promise<void> {
+  try {
+    const jar = await cookies();
+    const pending = jar.get(GOOGLE_PENDING_LINK_COOKIE)?.value;
+    jar.delete({ name: GOOGLE_PENDING_LINK_COOKIE, path: '/login/totp' });
+    jar.delete({ name: TOTP_CHALLENGE_COOKIE, path: '/login/totp' });
+    if (!pending) return;
+    const sep = pending.indexOf(':');
+    if (sep <= 0) return;
+    const pendingUserId = pending.slice(0, sep);
+    const googleSub = pending.slice(sep + 1);
+    if (pendingUserId !== userId || !googleSub) return;
+    await prisma.user.update({ where: { id: userId }, data: { googleId: googleSub } });
+  } catch {
+    // ignore - login proceeds; the link retries on the next Google sign-in
+  }
+}
+
+/**
  * Login step 2: the password step already succeeded and issued a signed
  * challenge. Accepts a TOTP code OR a single-use backup code.
  */
@@ -112,6 +140,7 @@ export async function verifyTotpLogin(challenge: string, code: string): Promise<
   }
   const secret = decryptSecret(user.totpSecret);
   if (secret && verifyTotp(secret, code)) {
+    await consumeGooglePendingLink(user.id);
     await createSession(user.id);
     redirect('/dashboard');
   }
@@ -123,6 +152,7 @@ export async function verifyTotpLogin(challenge: string, code: string): Promise<
       where: { id: user.id },
       data: { totpBackupCodes: JSON.stringify(remaining) },
     });
+    await consumeGooglePendingLink(user.id);
     await createSession(user.id);
     redirect('/dashboard');
   }

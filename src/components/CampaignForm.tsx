@@ -30,7 +30,21 @@ export default function CampaignForm({
 }) {
   const router = useRouter();
   const action = initial ? updateCampaign : createCampaign;
-  const [state, formAction, pending] = useActionState<MarketingResult, FormData>(action, {});
+  // Architect audit F5 (2026-12-21): React resets the form element when
+  // the action returns, reverting the controlled audience select to its
+  // first option (ALL_CUSTOMERS) in the DOM while state/preview keep the
+  // chosen subset — resubmitting after an error would send to everyone.
+  // Bumping the epoch in the wrapper (every return, success or error)
+  // remounts the select so `value` re-applies from state.
+  const [selectEpoch, setSelectEpoch] = useState(0);
+  const [state, formAction, pending] = useActionState<MarketingResult, FormData>(
+    async (prev, formData) => {
+      const result = await action(prev, formData);
+      setSelectEpoch((n) => n + 1);
+      return result;
+    },
+    {}
+  );
 
   const [name, setName] = useState(initial?.name ?? '');
   const [subject, setSubject] = useState(initial?.subject ?? '');
@@ -90,6 +104,7 @@ export default function CampaignForm({
 
         <div>
           <Select
+            key={`audience-${selectEpoch}`}
             label={t(locale, 't10misc.marketing.audience')}
             name="audience"
             value={audience}

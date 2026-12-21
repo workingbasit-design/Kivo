@@ -4,6 +4,9 @@
  */
 export const state = { role: 'OWNER', hasMembership: true };
 
+export async function getSession() {
+  try { return await requireAuth(); } catch { return null; }
+}
 export async function requireAuth() {
   return { user: { id: 'user-1' } };
 }

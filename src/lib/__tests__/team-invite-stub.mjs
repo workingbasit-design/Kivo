@@ -72,6 +72,9 @@ function makeClient(storeRef) {
 export const prisma = makeClient(store);
 
 // @/lib/auth stand-in (membership.ts imports requireAuth from it).
+export async function getSession() {
+  try { return await requireAuth(); } catch { return null; }
+}
 export async function requireAuth() {
   return { user: { id: 'stub-admin' } };
 }

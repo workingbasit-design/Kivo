@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { parseReportPromptDetailed, runReport } from '@/lib/reports';
@@ -23,12 +22,17 @@ export async function POST(req: NextRequest) {
   const originCheck = checkSameOrigin(req);
   if (!originCheck.ok) return originForbidden();
 
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.json({ error: 'Not signed in.' }, { status: 401 });
+  // S1: reports are money data (SEE_PRICES in lib/roles.ts). The reports
+  // page renders ReportBuilder for OWNER/ADMIN/DISPATCHER and bounces
+  // technicians, so the API mirrors exactly that set.
+  const auth = await authedBusinessId(['OWNER', 'ADMIN', 'DISPATCHER']);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Not signed in.' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
   }
+  const businessId = auth.businessId;
 
   const rl = await rateLimitDurable(`reports-run:${businessId}`, ACTION_LIMIT);
   if (!rl.ok) {

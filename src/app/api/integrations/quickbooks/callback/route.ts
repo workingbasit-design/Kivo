@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { prisma } from '@/lib/prisma';
 import { rateLimitDurable, AUTH_LIMIT } from '@/lib/rate-limit-durable';
 import { exchangeCode } from '@/lib/quickbooks';
@@ -17,12 +16,14 @@ import { clientIpFromHeaders } from '@/lib/client-ip';
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // S1: OWNER/ADMIN, same gate as connect (tokens are stored here).
+  const auth = await authedBusinessId(['OWNER', 'ADMIN']);
+  if (!auth.ok) {
+    return NextResponse.redirect(
+      new URL(auth.status === 401 ? '/login' : '/settings?quickbooks=forbidden', req.url)
+    );
   }
+  const businessId = auth.businessId;
 
   const ip = clientIpFromHeaders(req.headers);
   const rl = await rateLimitDurable(`qb-callback:${ip}`, AUTH_LIMIT);

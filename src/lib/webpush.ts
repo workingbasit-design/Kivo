@@ -15,6 +15,7 @@
  */
 import webpush from 'web-push';
 import { LIST_MAX_SIZE } from '@/lib/list-page';
+import { assertPublicUrl } from './ssrf.ts';
 
 export interface PushKeys {
   endpoint: string;
@@ -98,6 +99,16 @@ export async function sendPushNotification(  sub: PushKeys,
 ): Promise<PushSendResult> {
   if (!ensureVapid()) {
     return { ok: false, skipped: true, reason: 'push-not-configured' };
+  }
+  // S3 delivery-time SSRF check (subscribe-time is in
+  // api/push/subscribe): rows stored before that guard, or a hostname
+  // that now resolves internally, must never receive the payload+VAPID
+  // JWT. Not 'expired': a transient DNS failure must not prune a legit
+  // subscription — the check simply re-runs on the next send.
+  try {
+    await assertPublicUrl(sub.endpoint, { httpsOnly: true });
+  } catch {
+    return { ok: false, reason: 'endpoint-blocked' };
   }
   try {
     await webpush.sendNotification(

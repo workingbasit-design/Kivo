@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { rateLimitDurable } from '@/lib/rate-limit-durable';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { logPiiAccess } from '@/lib/pii-audit';
@@ -18,14 +17,18 @@ export async function GET(req: Request) {
   const originCheck = checkSameOrigin(req);
   if (!originCheck.ok) return originForbidden(originCheck.reason);
 
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!session || !businessId) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // S1: full-business CSV export is OWNER/ADMIN (settings/money data;
+  // a technician/dispatcher must not bulk-download the customer list).
+  const auth = await authedBusinessId(['OWNER', 'ADMIN']);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { error: auth.status === 401 ? 'Unauthorized' : 'Your role does not allow this.' },
+      { status: auth.status }
+    );
   }
+  const businessId = auth.businessId;
 
-  const rl = await rateLimitDurable(`export:${session.user.id}`, { limit: 20, windowMs: 60_000 });
+  const rl = await rateLimitDurable(`export:${auth.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) {
     return NextResponse.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429 });
   }
@@ -41,7 +44,7 @@ export async function GET(req: Request) {
   if (type === 'customers' || type === 'leads') {
     logPiiAccess({
       businessId,
-      userId: session.user.id,
+      userId: auth.userId,
       action: 'export',
       entityType: type === 'customers' ? 'customer' : 'lead',
       metadata: { format: 'csv' },

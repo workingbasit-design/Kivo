@@ -53,7 +53,16 @@ export function nextMonthKey(monthKey: string): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
-/** Is today (business-local day-of-month) the series' monthly run day? */
+/**
+ * Has the series' monthly run day arrived this month?
+ *
+ * C3 (2026-12-21 architect audit): this used to require an EXACT day
+ * match, so one missed cron day lost that month's invoice forever.
+ * Now any day on/after the run day is a generation day (catch-up).
+ * invoiceDayOfMonth is validated to 1-28 (isValidDayOfMonth), so no
+ * month-end clamp is needed - every month, February included, has
+ * the day; a stored value outside 1-28 still never fires.
+ */
 export function isMonthlyGenerationDay(
   invoiceDayOfMonth: number | null | undefined,
   todayDayOfMonth: number
@@ -61,8 +70,62 @@ export function isMonthlyGenerationDay(
   return (
     invoiceDayOfMonth != null &&
     isValidDayOfMonth(invoiceDayOfMonth) &&
-    invoiceDayOfMonth === todayDayOfMonth
+    todayDayOfMonth >= invoiceDayOfMonth
   );
+}
+
+/** Catch-up bound: never generate more than this many periods per run. */
+export const MONTHLY_CATCH_UP_MAX_PERIODS = 12;
+
+/**
+ * Pure catch-up period logic (C3): every monthly period that is due
+ * and not yet generated, oldest first.
+ *
+ * A period "YYYY-MM" falls due on invoiceDayOfMonth of the FOLLOWING
+ * month. So on `todayKey` (business-local YYYY-MM-DD) the latest due
+ * period is last month once the run day has arrived, otherwise the
+ * month before that (earlier periods may still be missing). Periods
+ * at/before `lastInvoicePeriod` (the marker) are done, and periods
+ * before `earliestPeriod` (the month before the series was created)
+ * never bill. The list is capped at MONTHLY_CATCH_UP_MAX_PERIODS
+ * most-recent periods so a long-dormant series cannot mint unbounded
+ * drafts in one run; periods older than the window are skipped
+ * (manual invoicing remains available). The per-period transaction
+ * re-checks the marker + existing invoice, so re-running the same
+ * list never duplicates.
+ */
+export function missingMonthlyPeriods(args: {
+  invoiceDayOfMonth: number | null | undefined;
+  /** Business-local today, YYYY-MM-DD. */
+  todayKey: string;
+  lastInvoicePeriod: string | null | undefined;
+  /** Earliest period that may bill (YYYY-MM), e.g. creation month - 1. */
+  earliestPeriod?: string | null;
+  maxPeriods?: number;
+}): string[] {
+  const { invoiceDayOfMonth, todayKey, lastInvoicePeriod, earliestPeriod } =
+    args;
+  const maxPeriods = args.maxPeriods ?? MONTHLY_CATCH_UP_MAX_PERIODS;
+  if (invoiceDayOfMonth == null || !isValidDayOfMonth(invoiceDayOfMonth)) {
+    return [];
+  }
+  const m = /^(\d{4}-\d{2})-(\d{2})$/.exec(todayKey);
+  if (!m || maxPeriods < 1) return [];
+  const todayDay = Number(m[2]);
+  const latestDue =
+    todayDay >= invoiceDayOfMonth
+      ? previousMonthKey(m[1])
+      : previousMonthKey(previousMonthKey(m[1]));
+  // Walk back from the latest due period, stopping at the marker.
+  const periods: string[] = [];
+  let period = latestDue;
+  while (periods.length < maxPeriods) {
+    if (lastInvoicePeriod && period <= lastInvoicePeriod) break;
+    if (earliestPeriod && period < earliestPeriod) break;
+    periods.unshift(period);
+    period = previousMonthKey(period);
+  }
+  return periods;
 }
 
 export type MonthlyVisitCandidate = {

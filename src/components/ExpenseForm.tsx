@@ -49,10 +49,21 @@ export default function ExpenseForm({
   const T = (k: string) => t(locale, `expenses.${k}` as never);
   const isEdit = !!initial;
 
+  // Architect audit F10 (2026-12-21): category/job are controlled selects,
+  // but React's post-action form reset reverts controlled select DOM to
+  // its first option (MATERIALS / unlinked) while state keeps the chosen
+  // value, so an error retry or a second edit-save silently changed them.
+  // Epoch-key remount on every action return, same pattern as
+  // SettingsForm (27e73d6a). (Receipt file-input clearing is untouched.)
+  const [selectEpoch, setSelectEpoch] = useState(0);
   const [state, formAction, isPending] = useActionState<ExpenseResult | null, FormData>(
-    isEdit
-      ? (_prev: ExpenseResult | null, fd: FormData) => updateExpense(initial.id, fd)
-      : (_prev: ExpenseResult | null, fd: FormData) => createExpense(fd),
+    async (_prev: ExpenseResult | null, fd: FormData) => {
+      const result = isEdit
+        ? await updateExpense(initial.id, fd)
+        : await createExpense(fd);
+      setSelectEpoch((n) => n + 1);
+      return result;
+    },
     null
   );
   // Controlled fields: useActionState resets the form element when the
@@ -68,6 +79,11 @@ export default function ExpenseForm({
   const [note, setNote] = useState(initial?.note ?? '');
   const [removeReceipt, setRemoveReceipt] = useState(false);
   const [receiptName, setReceiptName] = useState<string | null>(null);
+  // 2026-12-21 leg B: create stays on /expenses/new with fields cleared
+  // (rapid entry) and only a transient toast confirmed the save - QA
+  // (and a user looking away) saw a silent blank form. Keep a
+  // persistent in-form confirmation until the next submit.
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const seen = useRef<ExpenseResult | null | undefined>(undefined);
   const formRef = useRef<HTMLFormElement>(null);
@@ -76,13 +92,15 @@ export default function ExpenseForm({
     seen.current = state;
     if (state.ok) {
       toast.success(T(isEdit ? 'updated' : 'created'));
+      /* eslint-disable react-hooks/set-state-in-effect -- confirmation
+         banner + clearing controlled fields after a successful save is
+         syncing local state to the completed server action, once per
+         result (guarded by `seen`). */
+      setSavedNotice(T(isEdit ? 'updated' : 'created'));
       // Create mode stays on the page for rapid entry: clear the form so the
       // just-saved values cannot be re-submitted as a duplicate expense.
       if (!isEdit) {
         formRef.current?.reset();
-        /* eslint-disable react-hooks/set-state-in-effect -- clearing
-           controlled fields after a successful create is syncing local
-           state to the completed server action, once per result. */
         setDescription('');
         setAmount('');
         setSpentAt(toISODateLocal(new Date()));
@@ -90,8 +108,8 @@ export default function ExpenseForm({
         setJobId('');
         setNote('');
         setReceiptName(null);
-        /* eslint-enable react-hooks/set-state-in-effect */
       }
+      /* eslint-enable react-hooks/set-state-in-effect */
     } else if (state.error === 'validation' && state.errorKey) {
       toast.error(t(locale, state.errorKey as never));
     } else {
@@ -113,7 +131,20 @@ export default function ExpenseForm({
 
 
   return (
-    <form ref={formRef} action={formAction} className="space-y-5">
+    <form
+      ref={formRef}
+      action={formAction}
+      onSubmit={() => setSavedNotice(null)}
+      className="space-y-5"
+    >
+      {savedNotice && (
+        <div
+          role="status"
+          className="rounded-xl border border-ok/30 bg-ok-bg px-4 py-3 text-sm font-medium text-ok"
+        >
+          {savedNotice}
+        </div>
+      )}
       <Card className="p-5 md:p-6 space-y-5">
         <Input
           label={T('description')}
@@ -150,6 +181,7 @@ export default function ExpenseForm({
 
         <div className="grid grid-cols-2 gap-4 [&>*]:min-w-0">
           <Select
+            key={`category-${selectEpoch}`}
             label={T('category')}
             name="category"
             required
@@ -161,6 +193,7 @@ export default function ExpenseForm({
             }))}
           />
           <Select
+            key={`jobId-${selectEpoch}`}
             label={T('job')}
             name="jobId"
             value={jobId}

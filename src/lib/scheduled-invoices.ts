@@ -8,8 +8,10 @@
  *   property province (slice 2 rule) falling back to the business region.
  * - MONTHLY: generateMonthlyInvoices(), called by the recurring cron and
  *   by the manual "Generate scheduled invoices" action. One invoice per
- *   series per previous month, one line per completed visit, tax on the
- *   subtotal at the business region (series visits carry no property).
+ *   series per due month (catch-up: missed periods generate on the next
+ *   run, see missingMonthlyPeriods), one line per completed visit, tax
+ *   on the subtotal at the business region (series visits carry no
+ *   property).
  *
  * Idempotency (never double-bill) without a DB unique — a unique on this
  * populated table would trip the db-push data-loss gate:
@@ -48,7 +50,7 @@ import {
 import {
   previousMonthKey,
   nextMonthKey,
-  isMonthlyGenerationDay,
+  missingMonthlyPeriods,
   selectMonthlyVisits,
 } from './invoice-schedules.ts';
 import { logger } from './logger.ts';
@@ -216,7 +218,17 @@ export async function generatePerVisitInvoice(
   }
 }
 
-/** Monthly: one DRAFT invoice per due series for the previous month. */
+/**
+ * Monthly: one DRAFT invoice per due series per missing period.
+ *
+ * C3 (2026-12-21): catch-up - a missed cron day (or month) no longer
+ * loses the invoice. Every due period after the marker is attempted,
+ * oldest first, bounded by missingMonthlyPeriods. The manual
+ * "Generate scheduled invoices" action calls this same function, so
+ * it gets the same catch-up. Each period runs in its own locked
+ * transaction that re-checks marker + existing invoice, so catch-up
+ * and concurrent runs cannot duplicate.
+ */
 export async function generateMonthlyInvoices(
   businessId: string,
   now: Date,
@@ -225,8 +237,6 @@ export async function generateMonthlyInvoices(
   try {
     const ctx = await businessContext(businessId);
     const todayKey = todayInTimezone(ctx.timezone, null, now);
-    const todayDay = Number(todayKey.slice(8, 10));
-    const period = previousMonthKey(todayKey.slice(0, 7));
     const seriesList = await prisma.recurringJob.findMany({
       where: { businessId, active: true, invoiceSchedule: 'MONTHLY' },
       select: {
@@ -235,22 +245,34 @@ export async function generateMonthlyInvoices(
         customerId: true,
         invoiceDayOfMonth: true,
         lastInvoicePeriod: true,
+        createdAt: true,
       },
       take: LIST_MAX_SIZE,
     });
     const numbers: string[] = [];
     for (const series of seriesList) {
-      if (!isMonthlyGenerationDay(series.invoiceDayOfMonth, todayDay)) continue;
-      if (series.lastInvoicePeriod === period) continue;
-      const num = await generateMonthlyForSeries(
-        businessId,
-        series,
-        period,
+      const periods = missingMonthlyPeriods({
+        invoiceDayOfMonth: series.invoiceDayOfMonth,
         todayKey,
-        ctx,
-        createdBy
-      );
-      if (num) numbers.push(num);
+        lastInvoicePeriod: series.lastInvoicePeriod,
+        // Never bill a period from before the series existed (the
+        // month before creation may bill: series set up just after
+        // month-end to invoice that month's visits).
+        earliestPeriod: previousMonthKey(
+          toISODateInTimezone(series.createdAt, ctx.timezone).slice(0, 7)
+        ),
+      });
+      for (const period of periods) {
+        const num = await generateMonthlyForSeries(
+          businessId,
+          series,
+          period,
+          todayKey,
+          ctx,
+          createdBy
+        );
+        if (num) numbers.push(num);
+      }
     }
     return { created: numbers.length, numbers };
   } catch (e) {
@@ -286,7 +308,11 @@ async function generateMonthlyForSeries(
       where: { id: series.id, businessId },
       select: { lastInvoicePeriod: true },
     });
-    if (fresh?.lastInvoicePeriod === period) return null;
+    // >=, not ===: catch-up iterates oldest-first, and a marker that
+    // has already advanced past this period means it was handled.
+    if (fresh?.lastInvoicePeriod && fresh.lastInvoicePeriod >= period) {
+      return null;
+    }
     const existing = await tx.invoice.findFirst({
       where: { businessId, recurringJobId: series.id, schedulePeriod: period },
       select: { id: true },

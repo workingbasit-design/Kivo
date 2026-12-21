@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { connectOAuthUrl } from '@/lib/stripe';
 
 const STATE_COOKIE = 'stripe_oauth_state';
@@ -17,11 +16,14 @@ function baseUrl(req: Request): string {
  * own settings page - no open redirects.
  */
 export async function GET(req: Request) {
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // S1: Stripe Connect is OWNER-only (membership.ts semantics; the Stripe
+  // server actions already enforce this — the API route must too, or any
+  // team role could divert payouts to their own Stripe account).
+  const auth = await authedBusinessId(['OWNER']);
+  if (!auth.ok) {
+    return NextResponse.redirect(
+      new URL(auth.status === 401 ? '/login' : '/settings/payments?stripe=forbidden', req.url)
+    );
   }
   if (!process.env.STRIPE_CLIENT_ID || !process.env.STRIPE_SECRET_KEY) {
     return NextResponse.redirect(
@@ -31,7 +33,7 @@ export async function GET(req: Request) {
 
   // B7.4: owners must enable TOTP two-factor authentication before they can
   // connect payments. (The check is on the OWNER role specifically.)
-  if (membership.role === 'OWNER' && session && !session.user.totpEnabled) {
+  if (!auth.totpEnabled) {
     return NextResponse.redirect(new URL('/settings/security?totp=required', req.url));
   }
 

@@ -38,9 +38,10 @@ describe('month key math', () => {
 });
 
 describe('isMonthlyGenerationDay', () => {
-  it('matches only a valid equal day', () => {
+  it('matches on/after a valid run day (C3 catch-up, was exact-day)', () => {
     assert.equal(isMonthlyGenerationDay(15, 15), true);
-    assert.equal(isMonthlyGenerationDay(15, 16), false);
+    assert.equal(isMonthlyGenerationDay(15, 16), true);
+    assert.equal(isMonthlyGenerationDay(15, 14), false);
     assert.equal(isMonthlyGenerationDay(29, 29), false);
     assert.equal(isMonthlyGenerationDay(null, 15), false);
     assert.equal(isMonthlyGenerationDay(undefined, 15), false);

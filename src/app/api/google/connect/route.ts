@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import {
   googleOAuthConfigured,
   googleRedirectUri,
@@ -18,11 +17,13 @@ export const GOOGLE_BP_STATE_COOKIE = 'google_bp_oauth_state';
  * (CSRF protection) - the callback also verifies the session's business.
  */
 export async function GET(req: Request) {
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!businessId) {
-    return NextResponse.redirect(new URL('/login', req.url));
+  // S1: connecting the business's Google account (reviews/calendar
+  // tokens) is OWNER/ADMIN — an integration/settings action.
+  const auth = await authedBusinessId(['OWNER', 'ADMIN']);
+  if (!auth.ok) {
+    return NextResponse.redirect(
+      new URL(auth.status === 401 ? '/login' : '/reviews?google=forbidden', req.url)
+    );
   }
   if (!googleOAuthConfigured()) {
     return NextResponse.redirect(new URL('/reviews?google=not-configured', req.url));

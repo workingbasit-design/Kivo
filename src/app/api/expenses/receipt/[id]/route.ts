@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth';
-import { getActiveMembershipForUser } from '@/lib/membership';
+import { authedBusinessId } from '@/lib/membership';
 import { prisma } from '@/lib/prisma';
 
 /**
@@ -12,19 +11,25 @@ import { prisma } from '@/lib/prisma';
  * rendered to the client (ExpenseForm uses this route as the img src).
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession();
-  const membership = session ? await getActiveMembershipForUser(session.user.id) : null;
-  const businessId = membership?.businessId;
-  if (!session || !businessId) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await authedBusinessId();
+  if (!auth.ok) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: auth.status });
   }
+  const businessId = auth.businessId;
 
   const { id } = await params;
   const expense = await prisma.jobExpense.findFirst({
     where: { id, businessId },
-    select: { receiptUrl: true },
+    select: { receiptUrl: true, createdBy: true },
   });
   if (!expense?.receiptUrl) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+  // S1: receipts are money documents. OWNER/ADMIN/DISPATCHER may view any;
+  // a TECHNICIAN only their own uploads (createdBy) — they can still open
+  // the receipt they attached, but not browse everyone else's. 404 (not
+  // 403) so existence of other members' receipts is not confirmed.
+  if (auth.role === 'TECHNICIAN' && expense.createdBy !== auth.userId) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 

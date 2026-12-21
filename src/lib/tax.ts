@@ -81,7 +81,6 @@ const CA_TAXES: Record<string, TaxLine[]> = {
   YT: [{ name: 'GST', rate: 5 }],
 };
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 /** 3-decimal rounding - preserves QST's 9.975% through rate sums. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -122,17 +121,34 @@ export function taxConfigFromBusiness(b: {
  * Compute tax on a subtotal. Each tax line is applied to the subtotal and
  * rounded to the cent, then summed - the standard way multi-tax
  * provinces (QC/BC/SK/MB) are quoted on a simple invoice.
+ *
+ * M1 (2026-12-21 architect audit): delegates to the integer-cents
+ * calcTaxCents so preview and stored amounts can never diverge by 1c.
+ * The float version under-rounded exact half-cents (ON $18.50: HST
+ * $2.40 stored vs $2.41 preview). The subtotal is rounded to whole
+ * cents first (same as dollarsToCents at write time), each component
+ * is rounded independently in cents, and taxAmount is the sum of the
+ * rounded components - breakdown amounts always add up to taxAmount.
+ * Rates convert percent -> thousandths of a percent (9.975 -> 9975),
+ * preserving QST 9.975% on the price excluding GST.
  */
 export function calcTax(
   subtotal: number,
   config: Pick<TaxConfig, 'taxes'>
 ): { taxAmount: number; totalRate: number; breakdown: TaxBreakdownLine[] } {
-  const breakdown: TaxBreakdownLine[] = config.taxes.map((t) => ({
+  const subtotalCents = Math.round(subtotal * 100);
+  const { taxCents, breakdown: centsBreakdown } = calcTaxCents(
+    subtotalCents,
+    config.taxes.map((t) => ({
+      taxType: t.name,
+      rateBps: Math.round(t.rate * 1000),
+    }))
+  );
+  const breakdown: TaxBreakdownLine[] = config.taxes.map((t, i) => ({
     ...t,
-    amount: round2((subtotal * t.rate) / 100),
+    amount: centsBreakdown[i].amountCents / 100,
   }));
-  const taxAmount = round2(breakdown.reduce((s, b) => s + b.amount, 0));
-  return { taxAmount, totalRate: totalTaxRate(config), breakdown };
+  return { taxAmount: taxCents / 100, totalRate: totalTaxRate(config), breakdown };
 }
 
 /**

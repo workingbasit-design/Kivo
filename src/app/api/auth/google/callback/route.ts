@@ -14,6 +14,13 @@ import {
 import { rateLimitDurable, AUTH_LIMIT } from '@/lib/rate-limit-durable';
 import { clientIpFromHeaders } from '@/lib/client-ip';
 import { defaultFeatureFlags } from '@/lib/feature-flags';
+import {
+  signTotpChallenge,
+  needsTotpChallenge,
+  TOTP_CHALLENGE_COOKIE,
+  GOOGLE_PENDING_LINK_COOKIE,
+  TOTP_CHALLENGE_TTL_SECONDS,
+} from '@/lib/totp';
 
 const STATE_COOKIE = 'google_oauth_state';
 
@@ -79,17 +86,51 @@ export async function GET(req: Request) {
   const claims = verified.claims;
 
   const byGoogleId = claims.sub
-    ? await prisma.user.findUnique({ where: { googleId: claims.sub }, select: { id: true } })
+    ? await prisma.user.findUnique({
+        where: { googleId: claims.sub },
+        select: { id: true, totpEnabled: true },
+      })
     : null;
   const byEmail = await prisma.user.findUnique({
     where: { email: claims.email.toLowerCase() },
-    select: { id: true },
+    select: { id: true, totpEnabled: true },
   });
 
   const resolution = resolveGoogleAccount(claims, byGoogleId, byEmail);
   const returnTo = safeRedirectPath(saved.returnTo);
 
   if (resolution.action === 'login' || resolution.action === 'link') {
+    const target =
+      byGoogleId?.id === resolution.userId
+        ? byGoogleId
+        : byEmail?.id === resolution.userId
+          ? byEmail
+          : null;
+    // S2: Google sign-in must not bypass TOTP. A TOTP-enabled account
+    // gets NO session here — only the same signed challenge the password
+    // login issues, carried to /login/totp in an HttpOnly cookie. A
+    // verified-email link is parked and attached only after the TOTP
+    // step passes (verifyTotpLogin), so a Google-only attacker cannot
+    // attach their identity to a TOTP-protected account either.
+    if (needsTotpChallenge(target)) {
+      const res = NextResponse.redirect(new URL('/login/totp', req.url));
+      const cookieOpts = {
+        httpOnly: true,
+        sameSite: 'lax' as const,
+        secure: process.env.NODE_ENV === 'production',
+        path: '/login/totp',
+        maxAge: TOTP_CHALLENGE_TTL_SECONDS,
+      };
+      res.cookies.set(TOTP_CHALLENGE_COOKIE, signTotpChallenge(resolution.userId), cookieOpts);
+      if (resolution.action === 'link' && claims.sub) {
+        res.cookies.set(
+          GOOGLE_PENDING_LINK_COOKIE,
+          `${resolution.userId}:${claims.sub}`,
+          cookieOpts
+        );
+      }
+      return res;
+    }
     if (resolution.action === 'link') {
       // Verified-email link: attach this Google identity to the existing
       // account instead of creating a duplicate.

@@ -44,6 +44,9 @@ export function resetSkipJobStub() {
   revalidatedPaths.length = 0;
 }
 
+export async function getSession() {
+  try { return await requireAuth(); } catch { return null; }
+}
 export async function requireAuth() {
   return { businessId: 'biz_1', user: { id: 'user_1', name: 'QA Agent' } };
 }

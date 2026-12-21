@@ -41,7 +41,7 @@ const LIB_DIR = join(HERE, '..');
 
 /** Any of these counts as authentication for a file. */
 const AUTH_CALLS =
-  /requireCapability|requireMembership|requireAdminRole|requireAuth|getSession|getCustomerSession|requireCustomer|requireCronAuth|authenticateV1Request|authenticateAgentRequest|verifyWebhookSignature|verifyGoogleIdToken|resolveSignatureRequest|confirmToken|hub\.verify_token/;
+  /requireCapability|authedBusinessId|requireMembership|requireAdminRole|requireAuth|getSession|getCustomerSession|requireCustomer|requireCronAuth|authenticateV1Request|authenticateAgentRequest|verifyWebhookSignature|verifyGoogleIdToken|resolveSignatureRequest|confirmToken|hub\.verify_token/;
 
 /** API routes intentionally public (each documents why in its header). */
 const PUBLIC_API_ALLOWLIST = new Set([
