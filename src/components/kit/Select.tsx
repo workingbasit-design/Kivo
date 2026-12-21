@@ -3,6 +3,7 @@
 import { useId } from 'react';
 import type { ReactNode, SelectHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
+import { syncControlledSelectValue } from './select-sync';
 
 export interface SelectOption {
   value: string;
@@ -25,6 +26,14 @@ export interface SelectProps
 /**
  * The one select (kit CSS `.field` + `.select`): label, native select
  * with the kit chevron, optional hint and error. Colours from kit tokens only.
+ *
+ * Controlled selects re-sync their DOM value on every commit via the ref
+ * callback below (new identity each render, so React re-attaches it after
+ * every commit of this component, in the layout phase — after React's
+ * post-action form reset, before paint). Without it the reset reverts a
+ * controlled select to its first option while state keeps the chosen
+ * value; see select-sync.ts (F1, 2026-12-21). This covers every form
+ * using the kit Select, epoch-keyed or not.
  */
 export function Select({
   label,
@@ -58,6 +67,9 @@ export function Select({
           aria-invalid={error != null || undefined}
           aria-describedby={describedBy}
           {...rest}
+          ref={(node) => {
+            if (node) syncControlledSelectValue(node, rest.value);
+          }}
         >
           {options.map((option) => (
             <option

@@ -175,9 +175,13 @@ export default function SettingsForm({
       // state (saved values on success, typed values on error) without
       // touching the working-hours editor's own state. The taxRegion and
       // timezone selects carry the same epoch key (architect audit F1,
-      // 2026-12-21): controlled selects revert to their first option in
-      // the DOM on the same reset, so a second save would silently
-      // change the tax province / timezone.
+      // 2026-12-21), but the remount alone does NOT save a controlled
+      // select: the reset runs after the remount in the same commit and
+      // React never sets defaultSelected for the `value` prop, so the
+      // DOM fell back to the first option (QC -> ON, live-proven after
+      // 998264cb) and a second save persisted it. The kit Select's
+      // per-commit re-sync (kit/select-sync.ts) is what keeps the DOM
+      // value; the epoch key stays as a remount belt-and-braces.
       setCheckboxEpoch((n) => n + 1);
       return result;
     },

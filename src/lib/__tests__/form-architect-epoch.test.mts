@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { syncControlledSelectValue } from '../../components/kit/select-sync.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // src/lib/__tests__ -> src/
@@ -169,4 +170,127 @@ test('F10 ExpenseForm: category/job selects epoch-keyed', () => {
   assertEpochControlled(src, 'name="category"', 'selectEpoch', 'value');
   assertEpochControlled(src, 'name="jobId"', 'selectEpoch', 'value');
   assertBumpAfterAwait(src, 'await updateExpense(initial.id, fd)', 'setSelectEpoch');
+});
+
+/**
+ * F1 residual (live-proven 2026-12-21 after 998264cb): the epoch remount
+ * does NOT save a controlled SELECT. React queues the form reset in the
+ * same transition as the action result; commit mutations (the remount)
+ * run first, then recursivelyResetForms calls form.reset(). Checkboxes
+ * survive because React mirrors `checked` into defaultChecked at mount;
+ * for a controlled select React sets defaultSelected=false for the
+ * `value` prop, so the reset falls back to the first option (taxRegion
+ * QC -> ON in the DOM; a second untouched save persisted ON). The fix
+ * lives in the kit Select: a per-commit ref callback re-syncs the DOM
+ * value and mirrors it into defaultSelected (kit/select-sync.ts), which
+ * covers every epoch-keyed select below — all are kit Selects — plus
+ * any non-epoch controlled kit select in an action form.
+ */
+
+// Minimal browser-semantics fake: node.value reflects the selected
+// option; form.reset() selects the defaultSelected option, else first.
+function fakeSelect(values: string[], selected: string) {
+  const options = values.map((value) => ({
+    value,
+    defaultSelected: false,
+    selected: value === selected,
+  }));
+  return {
+    options,
+    get value() {
+      return options.find((o) => o.selected)?.value ?? '';
+    },
+    set value(v: string) {
+      for (const o of options) o.selected = o.value === v;
+    },
+    reset() {
+      const target = options.find((o) => o.defaultSelected) ?? options[0];
+      for (const o of options) o.selected = o === target;
+    },
+  };
+}
+
+test('F1 residual: sync + form reset keeps QC (success and second save)', () => {
+  // User picked QC (state + DOM), save succeeds, epoch remounts the
+  // select with value=QC, then the same-commit form reset runs, then
+  // the kit ref callback re-syncs. DOM must read QC, and a second
+  // untouched save must submit QC.
+  const node = fakeSelect(['ON', 'QC', 'BC'], 'QC');
+  node.reset(); // reset lands before the ref callback, no defaultSelected yet
+  assert.equal(node.value, 'ON', 'precondition: bare reset reverts to first option');
+  syncControlledSelectValue(node, 'QC');
+  assert.equal(node.value, 'QC', 'ref re-sync re-applies the controlled value');
+  node.reset(); // any later reset now restores via defaultSelected
+  assert.equal(node.value, 'QC', 'defaultSelected mirror survives later resets');
+});
+
+test('F1 residual: error return keeps typed QC, not the saved ON', () => {
+  // Saved value ON, user typed QC, action returns an error: state keeps
+  // QC, so the sync target is QC even though nothing persisted.
+  const node = fakeSelect(['ON', 'QC', 'BC'], 'QC');
+  node.reset();
+  syncControlledSelectValue(node, 'QC');
+  assert.equal(node.value, 'QC');
+});
+
+test('F1 residual: sync moves defaultSelected when the value changes', () => {
+  const node = fakeSelect(['ON', 'QC', 'BC'], 'ON');
+  syncControlledSelectValue(node, 'BC');
+  assert.equal(node.value, 'BC');
+  assert.deepEqual(
+    node.options.map((o) => o.defaultSelected),
+    [false, false, true]
+  );
+  node.reset();
+  assert.equal(node.value, 'BC');
+});
+
+test('F1 residual: uncontrolled and unmatched values are left alone', () => {
+  const uncontrolled = fakeSelect(['ON', 'QC'], 'QC');
+  uncontrolled.options[1].defaultSelected = true; // React defaultValue path
+  syncControlledSelectValue(uncontrolled, undefined);
+  assert.equal(uncontrolled.value, 'QC');
+  assert.equal(uncontrolled.options[1].defaultSelected, true);
+
+  // Stale id with no matching option: do not blank the control.
+  const stale = fakeSelect(['', 'cust-1'], '');
+  syncControlledSelectValue(stale, 'cust-gone');
+  assert.equal(stale.value, '');
+  assert.deepEqual(
+    stale.options.map((o) => o.defaultSelected),
+    [false, false]
+  );
+});
+
+test('F1 residual: kit Select wires the per-commit ref re-sync', () => {
+  const src = read('components/kit/Select.tsx');
+  assert.match(src, /syncControlledSelectValue\(node, rest\.value\)/);
+  // Ref must come after {...rest} so nothing overrides it, and be a fresh
+  // inline callback so React re-attaches it after every commit (a stable
+  // ref would not re-run after the reset commit when value is unchanged).
+  const spreadAt = src.indexOf('{...rest}');
+  const refAt = src.indexOf('ref={(node) => {');
+  assert.ok(spreadAt !== -1 && refAt > spreadAt, 'ref callback after {...rest}');
+});
+
+test('F1 residual: every epoch-keyed select is a kit Select (class-wide fix)', () => {
+  // SettingsForm taxRegion/timezone, JobForm customer/property/crew,
+  // CampaignForm audience, ExpenseForm category/job, InvoiceActions
+  // provider, RecurringForm customer/frequency/service/invoiceSchedule:
+  // same controlled-value mechanism, all rendered through the kit
+  // Select, so the kit-level re-sync fixes the whole class. Messaging /
+  // notification epoch controls are checkboxes and number inputs, which
+  // survive via defaultChecked/defaultValue mirroring (live-proven).
+  for (const rel of [
+    'components/SettingsForm.tsx',
+    'components/JobForm.tsx',
+    'components/CampaignForm.tsx',
+    'components/ExpenseForm.tsx',
+    'app/(app)/invoices/[id]/InvoiceActions.tsx',
+    'components/RecurringForm.tsx',
+  ]) {
+    const src = read(rel);
+    assert.match(src, /Select[^;]*from '@\/components\/kit'/, `${rel} imports kit Select`);
+    assert.doesNotMatch(src, /^\s*<select[\s>]/m, `${rel} has no raw <select> bypassing the kit`);
+  }
 });
