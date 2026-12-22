@@ -18,6 +18,10 @@ import { Button, Input } from '@/components/kit';
  */
 export default function CustomerLoginForm({ locale, next }: { locale: Locale; next?: string | null }) {
   const [state, formAction, isPending] = useActionState(customerLogin, { error: '' });
+  // Controlled email: useActionState resets the form element on return,
+  // which wiped the typed email after a failed login (2026-12-22 leg B).
+  // Password stays uncontrolled so it still clears on error.
+  const [email, setEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const tr = (path: string) => t(locale, path as never);
 
@@ -55,6 +59,8 @@ export default function CustomerLoginForm({ locale, next }: { locale: Locale; ne
             required
             autoComplete="email"
             placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
           />
 
           <label className="field" htmlFor="password-field">

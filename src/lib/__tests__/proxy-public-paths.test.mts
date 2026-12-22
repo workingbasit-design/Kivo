@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPublicPath, isProxyBypassed, isMapPath, PROXY_STATIC_BYPASS } from '@/lib/public-paths.ts';
+import {
+  isPublicPath,
+  isProxyBypassed,
+  isMapPath,
+  isKnownRoutePath,
+  KNOWN_ROUTE_SEGMENTS,
+  PROXY_STATIC_BYPASS,
+} from '@/lib/public-paths.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -170,4 +177,47 @@ test('map paths: exactly /tracking and /track/<token> get the map CSP allowance'
   ]) {
     assert.equal(isMapPath(p), false, p);
   }
+});
+
+// Unknown routes must 404, not bounce anonymous visitors to /login
+// (known since 2026-12-16): the proxy passes paths whose first segment
+// is not a real route through to Next's not-found page, while known
+// app routes still redirect to /login?next=.
+test('known routes: unknown paths are not known routes', () => {
+  assert.equal(isKnownRoutePath('/no-such-page-qatest'), false);
+  assert.equal(isKnownRoutePath('/no-such-page-qatest/deeper'), false);
+  assert.equal(isKnownRoutePath('/dashboardx'), false);
+});
+
+test('known routes: real app routes are known', () => {
+  for (const p of ['/', '/dashboard', '/jobs/123', '/settings', '/login', '/customer/login']) {
+    assert.equal(isKnownRoutePath(p), true, p);
+  }
+});
+
+test('known routes: every page.tsx top segment is in KNOWN_ROUTE_SEGMENTS', () => {
+  // Filesystem walk so the table cannot drift: adding a page under a
+  // new top-level segment without listing it here fails this test
+  // (the new route would 404 for anonymous visitors instead of
+  // redirecting to login). Route groups (app)/(auth) add no segment.
+  const appDir = join(root, 'src', 'app');
+  const known = new Set<string>(KNOWN_ROUTE_SEGMENTS);
+  const missing: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== '_components' && entry.name !== 'api') walk(full);
+      } else if (entry.name === 'page.tsx') {
+        const parts = relative(appDir, dir)
+          .split(sep)
+          .filter((p) => p && !(p.startsWith('(') && p.endsWith(')')));
+        if (parts.length > 0 && !known.has(parts[0])) {
+          missing.push(`${parts[0]} (${relative(root, full)})`);
+        }
+      }
+    }
+  };
+  walk(appDir);
+  assert.deepEqual(missing, []);
 });

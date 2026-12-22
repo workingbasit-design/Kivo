@@ -4,6 +4,8 @@ import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { Card } from '@/components/kit';
 import { formatMoney, centsToDollars } from '@/lib/money';
+import { getTaxConfig } from '@/lib/tax';
+import { quoteAgreedTotal } from '@/lib/quote-totals';
 import { formatDateShort } from '@/lib/utils';
 import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
@@ -54,7 +56,15 @@ export default async function SignedDocumentPrintPage({
   const request = await prisma.signatureRequest.findFirst({
     where: { id: requestId, businessId },
     include: {
-      quote: { include: { customer: true } },
+      quote: {
+        include: {
+          customer: true,
+          addons: {
+            select: { title: true, priceCents: true, selected: true },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          },
+        },
+      },
       business: true,
     },
   });
@@ -67,6 +77,21 @@ export default async function SignedDocumentPrintPage({
   const L = (path: string) => t(locale, path);
   const moneyLocale = locale === 'fr' ? 'fr' : 'en';
   const { quote, business } = request;
+  // Agreed total incl. selected add-ons + tax, as on the public sign
+  // page — the signed document must not show the base total alone when
+  // add-ons were part of what was signed (2026-12-22 leg B).
+  const selectedAddons = quote.addons.filter((a) => a.selected);
+  const agreedTotal = quoteAgreedTotal(
+    centsToDollars(quote.totalCents),
+    quote.taxType,
+    quote.taxRate,
+    business.gstHstRegistered,
+    getTaxConfig(business.regionCode, business.taxRegion).taxes,
+    quote.addons.map((a) => ({
+      price: centsToDollars(a.priceCents),
+      selected: a.selected,
+    }))
+  );
   const audit = parseAudit(request.auditJson);
   const drawn =
     typeof request.signatureData === 'string' &&
@@ -97,8 +122,36 @@ export default async function SignedDocumentPrintPage({
               {quote.customer ? ` · ${quote.customer.name}` : ''}
             </p>
             <p className="mt-3 text-3xl font-bold text-ink">
-              {formatMoney(centsToDollars(quote.totalCents), 'CAD', moneyLocale)}
+              {formatMoney(agreedTotal, 'CAD', moneyLocale)}
             </p>
+            {selectedAddons.length > 0 && (
+              <div className="mt-4 border-t border-line pt-4">
+                <p className="mb-2 text-xs font-bold text-ink">
+                  {L('quotes.portal.includedAddons')}
+                </p>
+                <ul className="space-y-1.5">
+                  {selectedAddons.map((a, i) => (
+                    <li
+                      key={`${a.title}-${i}`}
+                      className="flex items-center justify-between text-sm"
+                    >
+                      <span className="text-ink-2">{a.title}</span>
+                      <span className="font-semibold text-ink">
+                        +{formatMoney(centsToDollars(a.priceCents), 'CAD', moneyLocale)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
+                  <span className="text-sm font-bold text-ink">
+                    {L('quotes.portal.yourTotal')}
+                  </span>
+                  <span className="text-lg font-bold text-ink">
+                    {formatMoney(agreedTotal, 'CAD', moneyLocale)}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="mb-6">

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   computeQuoteTotals,
   quoteAddonTaxes,
+  quoteAgreedTotal,
   quoteDisplayTax,
   quoteTaxApplies,
   quoteTotalWithAddons,
@@ -327,4 +328,49 @@ test('quoteAddonTaxes: stored tax survives deregistration; legacy registered use
   assert.deepEqual(quoteAddonTaxes(true, null, null, [{ name: 'HST', rate: 13 }]), [
     { name: 'HST', rate: 13 },
   ]);
+});
+
+/* ---- quoteAgreedTotal (2026-12-22 leg B) ----
+ * The public sign page and owner print page showed the stored base
+ * total alone, ignoring selected add-ons: approved $135.60, /sign
+ * showed $113. The agreed total must match the public quote page. */
+
+test('quoteAgreedTotal: ON stored $113 + $20 selected add-on = $135.60', () => {
+  assert.equal(
+    quoteAgreedTotal(113, 'HST', 13, true, [{ name: 'HST', rate: 13 }], [
+      { price: 20, selected: true },
+    ]),
+    135.6
+  );
+});
+
+test('quoteAgreedTotal: QC stored $114.98 + $20 selected add-on = $137.97', () => {
+  // GST 5% + QST 9.975% (QST excluding GST) on $100 base + $20 add-on.
+  assert.equal(
+    quoteAgreedTotal(
+      114.98,
+      'GST+QST',
+      14.975,
+      true,
+      [
+        { name: 'GST', rate: 5 },
+        { name: 'QST', rate: 9.975 },
+      ],
+      [{ price: 20, selected: true }]
+    ),
+    137.97
+  );
+});
+
+test('quoteAgreedTotal: no add-ons (or none selected) = stored base exactly', () => {
+  assert.equal(
+    quoteAgreedTotal(113, 'HST', 13, true, [{ name: 'HST', rate: 13 }], []),
+    113
+  );
+  assert.equal(
+    quoteAgreedTotal(114.98, 'GST+QST', 14.975, true, [], [
+      { price: 20, selected: false },
+    ]),
+    114.98
+  );
 });

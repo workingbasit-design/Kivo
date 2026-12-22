@@ -9,6 +9,8 @@ import {
 } from '@/lib/esign';
 import { rateLimitDurable } from '@/lib/rate-limit-durable';
 import { formatMoney } from '@/lib/money';
+import { getTaxConfig } from '@/lib/tax';
+import { quoteAgreedTotal } from '@/lib/quote-totals';
 import { Card } from '@/components/kit';
 import PortalNotice from '@/components/PortalNotice';
 import { getLocale } from '@/lib/i18n/server';
@@ -106,6 +108,19 @@ export default async function SignPage({
   const { quote, business } = resolved;
   const customerName = quote.customer?.name ?? null;
   const fields = parseFields(resolved.fieldsJson);
+  // Agreed total: stored base + selected add-ons + tax on them, exactly
+  // as the public quote page computes it. Showing quote.total alone
+  // understated the amount being signed when add-ons were selected
+  // (2026-12-22 leg B: approved $135.60, this page showed $113).
+  const selectedAddons = quote.addons.filter((a) => a.selected);
+  const agreedTotal = quoteAgreedTotal(
+    quote.total,
+    quote.taxType,
+    quote.taxRate,
+    business.gstHstRegistered,
+    getTaxConfig(business.regionCode, business.taxRegion).taxes,
+    quote.addons
+  );
 
   return (
     <div className="min-h-screen bg-paper font-sans">
@@ -135,9 +150,38 @@ export default async function SignPage({
               )}
             </div>
             <p className="shrink-0 text-xl font-bold text-ink">
-              {formatMoney(quote.total, 'CAD', locale)}
+              {formatMoney(agreedTotal, 'CAD', locale)}
             </p>
           </div>
+
+          {selectedAddons.length > 0 && (
+            <div className="mb-4 border-t border-line pt-4">
+              <p className="mb-2 text-xs font-bold text-ink">
+                {L('quotes.portal.includedAddons')}
+              </p>
+              <ul className="space-y-1.5">
+                {selectedAddons.map((a, i) => (
+                  <li
+                    key={`${a.title}-${i}`}
+                    className="flex items-center justify-between text-sm"
+                  >
+                    <span className="text-ink-2">{a.title}</span>
+                    <span className="font-semibold text-ink">
+                      +{formatMoney(a.price, 'CAD', locale)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
+                <span className="text-sm font-bold text-ink">
+                  {L('quotes.portal.yourTotal')}
+                </span>
+                <span className="text-lg font-bold text-ink">
+                  {formatMoney(agreedTotal, 'CAD', locale)}
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="rounded-lg bg-surface-2 px-4 py-3">
             <p className="text-xs font-semibold text-ink-2">{business.name}</p>

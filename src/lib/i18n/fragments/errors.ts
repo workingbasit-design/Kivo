@@ -23,6 +23,8 @@ const fragment = {
         body: 'This item may have been deleted, or the link is incorrect. Double-check the address or head back to your dashboard.',
       },
       backToDashboard: '← Dashboard',
+      backHome: '← Home',
+      signIn: 'Sign in',
       bookingNotFound: {
         title: 'Booking page not found',
         body: 'This booking link doesn’t exist or is no longer available. Double-check the link or contact the business directly.',
@@ -48,6 +50,8 @@ const fragment = {
         body: 'Cet élément a peut-être été supprimé, ou le lien est incorrect. Vérifiez l’adresse ou retournez au tableau de bord.',
       },
       backToDashboard: '← Tableau de bord',
+      backHome: '← Accueil',
+      signIn: 'Se connecter',
       bookingNotFound: {
         title: 'Page de réservation introuvable',
         body: 'Ce lien de réservation n’existe pas ou n’est plus disponible. Vérifiez le lien ou contactez l’entreprise directement.',

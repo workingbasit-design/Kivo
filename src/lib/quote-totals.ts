@@ -158,6 +158,38 @@ export function quoteTotalWithAddons(
   return round2(taxable + taxAmount);
 }
 
+/**
+ * Client-agreed total for a stored quote: the tax-inclusive stored base
+ * total plus any SELECTED add-ons (pre-tax) and tax on them, computed
+ * exactly as the public quote page (/q/[token]) does — back the pre-tax
+ * base out of the stored total with quoteDisplayTax under the quote's
+ * own tax treatment, then tax base + add-ons once via
+ * quoteTotalWithAddons. Shared by the public sign page and the owner
+ * signed-document print page, which previously showed the base total
+ * alone (2026-12-22 leg B: approved $135.60, /sign showed $113).
+ * With no selected add-ons the stored total is returned unchanged, so
+ * the agreed total is always exactly the base.
+ */
+export function quoteAgreedTotal(
+  totalDollars: number,
+  taxType: string | null,
+  taxRate: number | null,
+  registered: boolean,
+  fallbackTaxes: TaxLine[],
+  addons: { price: number; selected: boolean }[]
+): number {
+  if (!addons.some((a) => a.selected)) return round2(totalDollars);
+  const { taxable } = quoteDisplayTax(
+    totalDollars,
+    taxType != null && taxRate != null
+      ? splitStoredTax(taxType, taxRate)
+      : fallbackTaxes,
+    quoteTaxApplies(registered, taxType, taxRate)
+  );
+  const addonTaxes = quoteAddonTaxes(registered, taxType, taxRate, fallbackTaxes);
+  return quoteTotalWithAddons(taxable, addons, addonTaxes);
+}
+
 export function computeQuoteTotals(
   items: { qty: number; unitPrice: number }[],
   discount: { type: DiscountType; value: number | null },

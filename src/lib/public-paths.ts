@@ -62,6 +62,99 @@ export const PUBLIC_EXACT_EXTRA = [
   '/customer/signup',
 ];
 
+/**
+ * Every top-level route segment that exists under src/app, plus the
+ * children of the (app) and (auth) route groups (which add no URL
+ * segment), excluding _components and api. Used by the proxy to tell
+ * a real app route (anonymous → /login?next=) from an unknown URL,
+ * which must render the 404 page instead of bouncing to login
+ * (known since 2026-12-16). A filesystem-walk unit test asserts every
+ * page.tsx top segment is listed here, so this cannot drift.
+ */
+export const KNOWN_ROUTE_SEGMENTS = [
+  '.well-known',
+  'a',
+  'actions',
+  'agents',
+  'attention',
+  'book',
+  'bookkeeping',
+  'copyright',
+  'crews',
+  'customer',
+  'customers',
+  'dashboard',
+  'design',
+  'digest',
+  'directory',
+  'directory-claims',
+  'directory-profile',
+  'directory-reports',
+  'directory-requests',
+  'dispatch',
+  'equipment',
+  'expenses',
+  'exports',
+  'faq',
+  'forgot-password',
+  'help',
+  'how-it-works',
+  'i',
+  'imports',
+  'insights',
+  'inventory',
+  'invoices',
+  'jobs',
+  'leads',
+  'login',
+  'marketing',
+  'money',
+  'my-day',
+  'notifications',
+  'offline',
+  'onboarding',
+  'owner',
+  'p',
+  'portal',
+  'pricebook',
+  'privacy',
+  'projects',
+  'q',
+  'quotes',
+  'r',
+  'recurring',
+  'register',
+  'reminders',
+  'reports',
+  'reset-password',
+  'rev',
+  'reviews',
+  'routes',
+  'scenarios',
+  'schedule',
+  'settings',
+  'sign',
+  'start',
+  'subcontractors',
+  'terms',
+  'timesheets',
+  'today',
+  'track',
+  'tracking',
+  'verify-email',
+  'voice',
+  'welcome',
+] as const;
+
+const KNOWN_ROUTE_SEGMENT_SET: ReadonlySet<string> = new Set(KNOWN_ROUTE_SEGMENTS);
+
+/** Does this pathname start with a route segment that actually exists? */
+export function isKnownRoutePath(pathname: string): boolean {
+  if (pathname === '/') return true;
+  const first = pathname.split('/').filter(Boolean)[0];
+  return first !== undefined && KNOWN_ROUTE_SEGMENT_SET.has(first);
+}
+
 /** Is this pathname reachable without a session? */
 export function isPublicPath(pathname: string): boolean {
   return (

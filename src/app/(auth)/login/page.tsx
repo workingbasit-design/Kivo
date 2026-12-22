@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { LogIn, AlertCircle } from '@/components/icons';
 import { login } from '@/app/actions/auth';
 import { verifyTotpLogin } from '@/app/actions/totp';
@@ -13,6 +13,10 @@ import GoogleAuthSection from '@/components/GoogleAuthSection';
 export default function LoginPage() {
   const { t } = useT();
   const [state, formAction, isPending] = useActionState(login, {});
+  // Controlled email: useActionState resets the form element on return,
+  // which wiped the typed email after a failed login (2026-12-22 leg B).
+  // Password stays uncontrolled so it still clears on error.
+  const [email, setEmail] = useState('');
   // B7.4: second-factor step. Bound to the login result so the challenge
   // issued by the password step is submitted with the code.
   const verifyAction = async (_prev: unknown, formData: FormData) =>
@@ -75,6 +79,8 @@ export default function LoginPage() {
           required
           autoComplete="email"
           placeholder={t('t10misc.auth.emailPlaceholder')}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
         />
 
         <Input

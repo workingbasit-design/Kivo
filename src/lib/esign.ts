@@ -174,10 +174,20 @@ export type ResolvedSignatureRequest = {
     total: number;
     customerId: string;
     businessId: string;
+    // Stored tax selection, for the agreed-total display (selected
+    // add-ons + tax). Display only: NOT part of the docHash payload.
+    taxType: string | null;
+    taxRate: number | null;
     addons: { title: string; price: number; selected: boolean }[];
     customer: { id: string; name: string; phone: string | null } | null;
   };
-  business: { id: string; name: string };
+  business: {
+    id: string;
+    name: string;
+    regionCode: string | null;
+    taxRegion: string | null;
+    gstHstRegistered: boolean;
+  };
 };
 
 /**
@@ -289,6 +299,8 @@ export async function resolveSignatureRequest(
             totalCents: true,
             customerId: true,
             businessId: true,
+            taxType: true,
+            taxRate: true,
             // Same add-on snapshot the hash was computed from at send time.
             addons: {
               select: { title: true, priceCents: true, selected: true },
@@ -297,7 +309,15 @@ export async function resolveSignatureRequest(
             customer: { select: { id: true, name: true, phone: true } },
           },
         },
-        business: { select: { id: true, name: true } },
+        business: {
+          select: {
+            id: true,
+            name: true,
+            regionCode: true,
+            taxRegion: true,
+            gstHstRegistered: true,
+          },
+        },
       },
     })
   );
@@ -313,6 +333,8 @@ export async function resolveSignatureRequest(
       total: centsToDollars(rec.quote.totalCents),
       customerId: rec.quote.customerId,
       businessId: rec.quote.businessId,
+      taxType: rec.quote.taxType,
+      taxRate: rec.quote.taxRate,
       addons: rec.quote.addons.map((a) => ({
         title: a.title,
         price: centsToDollars(a.priceCents),

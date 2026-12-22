@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { isPublicPath, isMapPath } from '@/lib/public-paths';
+import { isPublicPath, isMapPath, isKnownRoutePath } from '@/lib/public-paths';
 import { customerSessionCookieName, sessionCookieName } from '@/lib/session-cookie';
 
 // Next.js 16: `proxy.ts` replaces the deprecated `middleware.ts`.
@@ -103,6 +103,12 @@ export function proxy(request: NextRequest) {
   }
 
   if (!sessionCookie && !isPublic) {
+    // Unknown URL: pass through so Next renders the 404 page instead of
+    // bouncing a typo'd/dead link to /login (known since 2026-12-16).
+    // Known app routes still redirect to /login?next= as before.
+    if (!isKnownRoutePath(pathname)) {
+      return withCsp(nextWithNonce(request, nonce), nonce, pathname);
+    }
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.searchParams.set('next', pathname);
