@@ -3,9 +3,8 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft } from '@/components/icons';
 import { requireAuth } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { Card } from '@/components/kit';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
+import { quoteAgreedTotal, quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
 import { formatMoney, centsToDollars } from '@/lib/money';
 import { formatDateShort } from '@/lib/utils';
 import { getLocale } from '@/lib/i18n/server';
@@ -32,6 +31,10 @@ export default async function SignPreparePage({
       business: {
         select: { name: true, regionCode: true, taxRegion: true, gstHstRegistered: true },
       },
+      addons: {
+        select: { id: true, title: true, priceCents: true, selected: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      },
     },
   });
   if (!quote) notFound();
@@ -56,6 +59,22 @@ export default async function SignPreparePage({
       quote.taxType,
       quote.taxRate
     )
+  );
+  // Selected add-ons are part of the signed bundle: the document total
+  // must be the agreed total incl. add-ons + their tax, matching the
+  // public /sign page (2026-12-22 deep test: prepare showed $113 base
+  // for a $135.60 approved quote).
+  const selectedAddons = quote.addons.filter((a) => a.selected);
+  const agreedTotal = quoteAgreedTotal(
+    totalDollars,
+    quote.taxType,
+    quote.taxRate,
+    quote.business.gstHstRegistered,
+    taxConfig.taxes,
+    quote.addons.map((a) => ({
+      price: centsToDollars(a.priceCents),
+      selected: a.selected,
+    }))
   );
 
   return (
@@ -124,10 +143,28 @@ export default async function SignPreparePage({
                 <dd className="font-semibold">{formatMoney(l.amount, 'CAD')}</dd>
               </div>
             ))}
+            {selectedAddons.length > 0 && (
+              <>
+                <div className="flex justify-between text-ink-2">
+                  <dt>{L('quotes.portal.includedAddons')}</dt>
+                  <dd />
+                </div>
+                {selectedAddons.map((a) => (
+                  <div key={a.id} className="flex justify-between text-ink-2">
+                    <dt>{a.title}</dt>
+                    <dd className="font-semibold">
+                      +{formatMoney(centsToDollars(a.priceCents), 'CAD')}
+                    </dd>
+                  </div>
+                ))}
+              </>
+            )}
             <div className="flex justify-between text-base pt-1">
-              <dt className="font-bold text-ink">Total</dt>
+              <dt className="font-bold text-ink">
+                {selectedAddons.length > 0 ? L('quotes.portal.yourTotal') : 'Total'}
+              </dt>
               <dd className="font-bold text-ink">
-                {formatMoney(totalDollars, 'CAD')}
+                {formatMoney(agreedTotal, 'CAD')}
               </dd>
             </div>
           </dl>
