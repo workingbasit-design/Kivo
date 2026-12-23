@@ -149,13 +149,50 @@ export function quoteTotalWithAddons(
   addons: { price: number; selected: boolean }[],
   taxes: TaxLine[]
 ): number {
-  const extra = round2(
+  return quoteBreakdownWithAddons(baseTaxable, addons, taxes).total;
+}
+
+export interface QuoteBreakdownWithAddons {
+  /** Sum of the SELECTED add-on prices (pre-tax); unselected are ignored. */
+  addonsTotal: number;
+  /** baseTaxable + addonsTotal — the amount tax is computed on. */
+  taxable: number;
+  /** Tax lines recomputed on `taxable` via calcTax (empty when no tax). */
+  taxLines: TaxBreakdownLine[];
+  taxAmount: number;
+  /** taxable + taxAmount — the agreed total the printed lines sum to. */
+  total: number;
+}
+
+/**
+ * Display breakdown for a quote with selected add-ons (2026-12-23 tester
+ * Leg B): the pro/public pages printed the base-only lines (Subtotal
+ * $100 / HST $13 / Total $113) and then "Your total $135.60", so the
+ * printed lines did not sum. Tax is recomputed ONCE on
+ * (baseTaxable + selected add-ons) via calcTax — the same math as
+ * quoteTotalWithAddons, so subtotal + add-ons + tax lines = total
+ * exactly. QST stays on the price excluding GST (calcTax per line).
+ */
+export function quoteBreakdownWithAddons(
+  baseTaxable: number,
+  addons: { price: number; selected: boolean }[],
+  taxes: TaxLine[]
+): QuoteBreakdownWithAddons {
+  const addonsTotal = round2(
     addons.filter((a) => a.selected).reduce((sum, a) => sum + a.price, 0)
   );
-  const taxable = round2(baseTaxable + extra);
-  if (taxes.length === 0) return taxable;
-  const { taxAmount } = calcTax(taxable, { taxes });
-  return round2(taxable + taxAmount);
+  const taxable = round2(baseTaxable + addonsTotal);
+  if (taxes.length === 0) {
+    return { addonsTotal, taxable, taxLines: [], taxAmount: 0, total: taxable };
+  }
+  const { taxAmount, breakdown } = calcTax(taxable, { taxes });
+  return {
+    addonsTotal,
+    taxable,
+    taxLines: breakdown,
+    taxAmount,
+    total: round2(taxable + taxAmount),
+  };
 }
 
 /**

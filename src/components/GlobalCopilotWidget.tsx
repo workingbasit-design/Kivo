@@ -12,7 +12,7 @@ import { currencySymbol } from '@/lib/money';
 import { formatDateShort, toISODateLocal } from '@/lib/utils';
 import { toast } from 'sonner';
 import { t, type Locale } from '@/lib/i18n';
-import type { JobDraft, CustomerDraft, QuoteDraft } from '@/lib/copilot/engine';
+import type { JobDraft, CustomerDraft, QuoteDraft, InvoiceDraft } from '@/lib/copilot/engine';
 import VoiceInputButton from '@/components/copilot/VoiceInputButton';
 import { TimeField } from '@/components/TimeField';
 import ThinkingOrb from '@/components/ThinkingOrb';
@@ -22,9 +22,9 @@ type Message = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  preview?: (JobDraft | CustomerDraft | QuoteDraft) | null;
+  preview?: (JobDraft | CustomerDraft | QuoteDraft | InvoiceDraft) | null;
   /** Which kind of record the preview would create. */
-  previewKind?: 'job' | 'customer' | 'quote' | null;
+  previewKind?: 'job' | 'customer' | 'quote' | 'invoice' | null;
   created?: boolean;
   /** Client-generated idempotency key for this preview - replayed confirms collapse onto one record. */
   idempotencyKey?: string | null;
@@ -455,33 +455,38 @@ function CustomerPreviewCard({
 }
 
 /**
- * Preview card for a drafted quote - explicit confirm, never silent.
- * (2026-11-08 deep test: no quote card existed at all. The widget coerced
- * previewKind 'quote' to 'job' and rendered the job card, whose confirm
- * needs a date the quote draft never has - so the button was permanently
- * disabled and a quote could never be created from Copilot.)
+ * Preview card for a drafted quote or invoice - explicit confirm, never
+ * silent. (2026-11-08 deep test: no quote card existed at all. The widget
+ * coerced previewKind 'quote' to 'job' and rendered the job card, whose
+ * confirm needs a date the quote draft never has - so the button was
+ * permanently disabled and a quote could never be created from Copilot.
+ * Invoice drafts, 2026-12-23, share the same card shape; confirming an
+ * invoice creates a DRAFT only, nothing is sent.)
  */
 function QuotePreviewCard({
   preview,
+  kind = 'quote',
   onConfirm,
   onDiscard,
   confirming,
   currency,
   locale,
 }: {
-  preview: QuoteDraft;
-  onConfirm: (draft: QuoteDraft) => void;
+  preview: QuoteDraft | InvoiceDraft;
+  kind?: 'quote' | 'invoice';
+  onConfirm: (draft: QuoteDraft | InvoiceDraft) => void;
   onDiscard: () => void;
   confirming: boolean;
   currency?: string;
   locale: Locale;
 }) {
-  const [draft, setDraft] = useState<QuoteDraft>(preview);
+  const [draft, setDraft] = useState<QuoteDraft | InvoiceDraft>(preview);
   const set = (patch: Partial<QuoteDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const priceOk = draft.price == null || (Number.isFinite(draft.price) && draft.price >= 0);
-  // A quote cannot be created without a price: the engine may leave it
-  // unset when no similar past quote exists, so the user fills it here.
+  // A quote/invoice cannot be created without a price: the engine may
+  // leave it unset (quote with no similar past quote), so the user fills
+  // it here.
   const canConfirm = !confirming && draft.customerName.trim().length > 0 && draft.price != null && priceOk;
   const innerField =
     'w-full bg-surface-2 border border-line rounded-lg px-2.5 py-2 min-h-[44px] text-sm text-ink font-medium focus:outline-none focus:ring-2 focus:ring-ink/30';
@@ -492,7 +497,7 @@ function QuotePreviewCard({
         <div className="w-6 h-6 rounded-full bg-surface-2 flex items-center justify-center">
           <FileText size={14} />
         </div>
-        {t(locale, 't10misc.copilot.quotePreviewTitle')}
+        {t(locale, kind === 'invoice' ? 't10misc.copilot.invoicePreviewTitle' : 't10misc.copilot.quotePreviewTitle')}
       </div>
       <div className="p-4 space-y-2.5 text-sm">
         <Row icon={<FileText size={15} />} label={t(locale, 'copilot.fieldService')} value={preview.title} />
@@ -507,11 +512,14 @@ function QuotePreviewCard({
         </EditRow>
         <EditRow icon={<Wallet size={15} />} label={t(locale, 'copilot.fieldPrice')}>
           <input
-            inputMode="numeric"
+            inputMode="decimal"
             value={draft.price ?? ''}
             onChange={(e) => {
-              const v = e.target.value.replace(/[^\d]/g, '');
-              set({ price: v === '' ? null : Number(v), priceSource: 'said' });
+              // Cents are real money ("$89.50"): keep one decimal point
+              // instead of stripping it into $8950.
+              const v = e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+              const n = v === '' || v === '.' ? null : Number(v);
+              set({ price: n !== null && Number.isFinite(n) ? n : null, priceSource: 'said' });
             }}
             placeholder={`amount (${currencySymbol(currency)})`}
             aria-label={t(locale, 'copilot.fieldPrice')}
@@ -529,7 +537,9 @@ function QuotePreviewCard({
           className="flex-1 min-h-[44px] bg-asphalt hover:bg-hero-2 disabled:opacity-50 text-hero-ink text-xs font-semibold py-2.5 rounded-xl flex items-center justify-center gap-1.5 transition-colors"
         >
           <Check size={14} />
-          {confirming ? t(locale, 't10misc.copilot.creatingQuote') : t(locale, 't10misc.copilot.confirmQuote')}
+          {confirming
+            ? t(locale, kind === 'invoice' ? 't10misc.copilot.creatingInvoice' : 't10misc.copilot.creatingQuote')
+            : t(locale, kind === 'invoice' ? 't10misc.copilot.confirmInvoice' : 't10misc.copilot.confirmQuote')}
         </button>
         <button
           onClick={() => onDiscard()}
@@ -544,7 +554,7 @@ function QuotePreviewCard({
         <p className="px-4 pb-3 text-[11px] text-warn-text">{t(locale, 'copilot.nameRequired')}</p>
       )}
       {draft.customerName.trim() && draft.price == null && (
-        <p className="px-4 pb-3 text-[11px] text-warn-text">{t(locale, 't10misc.copilot.priceRequired')}</p>
+        <p className="px-4 pb-3 text-[11px] text-warn-text">{t(locale, kind === 'invoice' ? 't10misc.copilot.invoicePriceRequired' : 't10misc.copilot.priceRequired')}</p>
       )}
     </div>
   );
@@ -648,16 +658,19 @@ export default function GlobalCopilotWidget({
       pushMessage({
         role: 'assistant',
         content: json.reply as string,
-        preview: json.needsConfirm ? ((json.preview as JobDraft | CustomerDraft | QuoteDraft) ?? null) : null,
-        // The engine returns 'quote' for draft_quote: pass it through so a
-        // quote draft renders the quote card, never the job card (2026-11-08
-        // deep test: the old coercion to 'job' left the confirm disabled).
+        preview: json.needsConfirm ? ((json.preview as JobDraft | CustomerDraft | QuoteDraft | InvoiceDraft) ?? null) : null,
+        // The engine returns 'quote'/'invoice' for document drafts: pass
+        // it through so the draft renders the document card, never the job
+        // card (2026-11-08 deep test: the old coercion to 'job' left the
+        // confirm disabled).
         previewKind: json.needsConfirm
           ? (json.previewKind as string) === 'customer'
             ? 'customer'
             : (json.previewKind as string) === 'quote'
               ? 'quote'
-              : 'job'
+              : (json.previewKind as string) === 'invoice'
+                ? 'invoice'
+                : 'job'
           : null,
         created: !!json.created,
         idempotencyKey: json.needsConfirm ? crypto.randomUUID() : null,
@@ -679,7 +692,7 @@ export default function GlobalCopilotWidget({
 
   const confirmingRef = useRef<string | null>(null);
 
-  const handleConfirm = async (msgId: string, preview: JobDraft | CustomerDraft | QuoteDraft, kind: 'job' | 'customer' | 'quote' = 'job') => {
+  const handleConfirm = async (msgId: string, preview: JobDraft | CustomerDraft | QuoteDraft | InvoiceDraft, kind: 'job' | 'customer' | 'quote' | 'invoice' = 'job') => {
     if (confirmingRef.current === msgId) return;
     confirmingRef.current = msgId;
     setConfirmingId(msgId);
@@ -700,9 +713,11 @@ export default function GlobalCopilotWidget({
       setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, preview: null } : m)));
       pushMessage({ role: 'assistant', content: json.reply as string, created: true });
       setChatFollowups(
-        kind === 'quote'
+        kind === 'quote' || kind === 'invoice'
           ? [
-              { label: t(lang, 't10misc.copilot.viewQuotes'), run: () => { router.push('/quotes'); } },
+              kind === 'invoice'
+                ? { label: t(lang, 't10misc.copilot.viewInvoices'), run: () => { router.push('/invoices'); } }
+                : { label: t(lang, 't10misc.copilot.viewQuotes'), run: () => { router.push('/quotes'); } },
               { label: t(lang, 't10misc.copilot.backToStart'), run: () => goHome() },
             ]
           : [
@@ -730,11 +745,11 @@ export default function GlobalCopilotWidget({
     }
   };
 
-  const handleDiscard = (msgId: string, kind: 'job' | 'customer' | 'quote' = 'job') => {
+  const handleDiscard = (msgId: string, kind: 'job' | 'customer' | 'quote' | 'invoice' = 'job') => {
     const msg = messagesRef.current.find((m) => m.id === msgId);
     if (!msg?.preview) return;
     setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, preview: null } : m)));
-    pushMessage({ role: 'assistant', content: kind === 'customer' ? t(lang, 't10misc.copilot.customerCancelled') : kind === 'quote' ? t(lang, 't10misc.copilot.quoteCancelled') : t(lang, 'copilot.bookingCancelled') });
+    pushMessage({ role: 'assistant', content: kind === 'customer' ? t(lang, 't10misc.copilot.customerCancelled') : kind === 'quote' ? t(lang, 't10misc.copilot.quoteCancelled') : kind === 'invoice' ? t(lang, 't10misc.copilot.invoiceCancelled') : t(lang, 'copilot.bookingCancelled') });
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -1483,12 +1498,13 @@ export default function GlobalCopilotWidget({
                       // eslint-disable-next-line react-hooks/refs -- safe: handleDiscard reads refs only inside the tap handler (never during render).
                       onDiscard={() => handleDiscard(msg.id, 'customer')}
                     />
-                  ) : msg.previewKind === 'quote' ? (
+                  ) : msg.previewKind === 'quote' || msg.previewKind === 'invoice' ? (
                     <QuotePreviewCard locale={lang} currency={currency}
-                      preview={msg.preview as QuoteDraft}
+                      kind={msg.previewKind}
+                      preview={msg.preview as QuoteDraft | InvoiceDraft}
                       confirming={confirmingId === msg.id}
-                      onConfirm={(draft) => handleConfirm(msg.id, draft, 'quote')}
-                      onDiscard={() => handleDiscard(msg.id, 'quote')}
+                      onConfirm={(draft) => handleConfirm(msg.id, draft, msg.previewKind as 'quote' | 'invoice')}
+                      onDiscard={() => handleDiscard(msg.id, msg.previewKind as 'quote' | 'invoice')}
                     />
                   ) : (
                     <PreviewCard locale={lang} currency={currency}

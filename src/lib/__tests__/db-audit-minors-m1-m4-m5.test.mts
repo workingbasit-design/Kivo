@@ -38,8 +38,12 @@ describe('m1 - QST number is settable in Settings', () => {
 
   it('the settings action validates, parses and persists qstNumber', () => {
     const action = readCode('src/app/actions/settings.ts');
-    assert.match(action, /qstNumber: z/);
-    assert.match(action, /isValidQstNumber/);
+    // Schema extracted to a pure lib module (2026-12-23); validation
+    // lives there, the action imports and persists it.
+    const schema = readCode('src/lib/business-settings-schema.ts');
+    assert.match(schema, /qstNumber: z/);
+    assert.match(schema, /isValidQstNumber/);
+    assert.match(action, /businessSettingsSchema/);
     assert.match(action, /qstNumber: formData\.get\('qstNumber'\)/);
     assert.match(action, /qstNumber: qstNumber \? qstNumber\.toUpperCase\(\) : null/);
   });

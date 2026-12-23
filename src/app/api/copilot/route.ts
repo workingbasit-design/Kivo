@@ -5,12 +5,15 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { getActiveMembershipForUser } from '@/lib/membership';
 import { rateLimitDurable } from '@/lib/rate-limit-durable';
-import { runCopilot, type JobDraft, type CustomerDraft, type QuoteDraft, type CopilotHistoryItem } from '@/lib/copilot/engine';
+import { runCopilot, type JobDraft, type CustomerDraft, type QuoteDraft, type InvoiceDraft, type CopilotHistoryItem } from '@/lib/copilot/engine';
 import { tryAnthropicReply } from '@/lib/copilot/anthropic';
 import { buildConfirmReply } from '@/lib/copilot/confirm-reply';
 import { findCustomerNameCandidates, exactNameMatch } from '@/lib/copilot/match-customer';
 import { formatMoney, centsToDollars, dollarsToCents } from '@/lib/money';
-import { getTaxConfig } from '@/lib/tax';
+import { getTaxConfig, calcTax, gatedTaxConfig } from '@/lib/tax';
+import { writeInvoiceTaxLines } from '@/lib/invoice-tax-lines';
+import { auditUserAction } from '@/lib/audit';
+import { parseDateInputInTimezone, todayInTimezone } from '@/lib/utils';
 import { derivedQuoteTax } from '@/lib/tax-select';
 import { resolveTaxProvince } from '@/lib/property-tax';
 import { computeQuoteTotals } from '@/lib/quote-totals';
@@ -165,6 +168,24 @@ const quoteConfirmSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
 });
 
+/**
+ * Confirming a previewed INVOICE draft (2026-12-23 Jobber-gap build).
+ * Same explicit-confirm boundary as quotes; confirmation creates a DRAFT
+ * invoice only - never sent, never charged. An invoice needs an EXISTING,
+ * unambiguous customer (never auto-created, never guessed between
+ * duplicates) and an amount from the user's own words.
+ */
+const invoiceConfirmSchema = z.object({
+  confirm: z.literal(true),
+  previewType: z.literal('invoice'),
+  preview: z.object({
+    title: z.string().min(1).max(120),
+    customerName: z.string().min(1).max(80),
+    price: priceDollars.nullable().optional(),
+  }),
+  idempotencyKey: z.string().trim().min(8).max(128).optional(),
+});
+
 const messageSchema = z.object({
   message: z.string().min(1).max(2000),
   // Recent conversation turns for pronoun follow-ups ("move it to tomorrow").
@@ -298,6 +319,29 @@ export async function POST(req: Request) {
     );
   }
 
+  // Invoice confirm carries previewType: 'invoice' - disjoint from the
+  // other confirm schemas by that literal, same as quote.
+  const asInvoiceConfirm = invoiceConfirmSchema.safeParse(body);
+  if (asInvoiceConfirm.success) {
+    const rlConfirm = await rateLimitDurable(`copilot-confirm:${session.user.id}`, {
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rlConfirm.ok) {
+      return NextResponse.json(
+        { error: t(fr ? 'fr' : 'en', 'copilot.errors.tooManyConfirms') },
+        { status: 429 }
+      );
+    }
+    return handleInvoiceConfirm(
+      businessId,
+      session.user.id,
+      asInvoiceConfirm.data.preview,
+      asInvoiceConfirm.data.idempotencyKey,
+      fr
+    );
+  }
+
   // --- Normal chat message --------------------------------------------------
   const asMessage = messageSchema.safeParse(body);
   if (!asMessage.success) {
@@ -370,21 +414,22 @@ export async function POST(req: Request) {
   return NextResponse.json({
     reply,
     intent: result.intent,
-    // draft_quote carries a preview too: the widget only renders the
-    // preview card when needsConfirm is true, and omitting draft_quote
-    // here silently dropped every quote draft (2026-11-08 deep test: the
-    // reply suggested a price but no card ever rendered).
+    // draft_quote / draft_invoice carry a preview too: the widget only
+    // renders the preview card when needsConfirm is true, and omitting
+    // draft_quote here silently dropped every quote draft (2026-11-08
+    // deep test: the reply suggested a price but no card ever rendered).
     needsConfirm:
       (result.intent === 'create_job' ||
         result.intent === 'create_customer' ||
-        result.intent === 'draft_quote') &&
+        result.intent === 'draft_quote' ||
+        result.intent === 'draft_invoice') &&
       !!result.preview,
     previewKind: result.previewKind ?? (result.intent === 'create_job' ? 'job' : null),
     preview: result.preview ?? null,
   });
 }
 
-function summarizeResult(result: { intent: string; reply: string; data?: Record<string, unknown>; preview?: JobDraft | CustomerDraft | QuoteDraft }): string {
+function summarizeResult(result: { intent: string; reply: string; data?: Record<string, unknown>; preview?: JobDraft | CustomerDraft | QuoteDraft | InvoiceDraft }): string {
   // The engine reply already contains only real data; pass it through as grounding.
   return result.reply;
 }
@@ -452,7 +497,7 @@ function getConfirmEntry(key: string): ConfirmEntry | null {
   return entry;
 }
 
-function confirmResponse(outcome: ConfirmOutcome, key: string, intent: 'create_job' | 'create_quote' = 'create_job') {
+function confirmResponse(outcome: ConfirmOutcome, key: string, intent: 'create_job' | 'create_quote' | 'create_invoice' = 'create_job') {
   if (!outcome.ok) {
     return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   }
@@ -803,6 +848,224 @@ async function runQuoteConfirm(
     jobId: quote.id,
     reply: t(fr ? 'fr' : 'en', 'copilot.replies.quoteCreated')
       .replace('{number}', String(quote.number))
+      .replace('{title}', title)
+      .replace('{customer}', customer.name)
+      .replace('{total}', formatMoney(totals.total, 'CAD')),
+    duplicate: false,
+  };
+}
+
+/** Confirm a previewed invoice draft - same idempotency guarantees as jobs. */
+async function handleInvoiceConfirm(
+  businessId: string,
+  userId: string,
+  draft: z.infer<typeof invoiceConfirmSchema>['preview'],
+  clientKey: string | undefined,
+  fr: boolean
+) {
+  const canonical = [
+    'invoice',
+    businessId,
+    draft.title.trim().toLowerCase(),
+    draft.customerName.trim().toLowerCase(),
+    String(draft.price ?? ''),
+  ].join('|');
+  const key = clientKey?.trim()
+    ? `cli:${clientKey.trim()}`
+    : `det:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
+
+  const existing = getConfirmEntry(key);
+  if (existing?.promise) {
+    return confirmResponse(await existing.promise, key, 'create_invoice');
+  }
+  if (existing?.outcome?.ok) {
+    return confirmResponse({ ...existing.outcome, duplicate: true }, key, 'create_invoice');
+  }
+  if (existing?.outcome && !existing.outcome.ok) {
+    confirmStore.delete(key);
+  }
+
+  let resolveOutcome!: (o: ConfirmOutcome) => void;
+  const promise = new Promise<ConfirmOutcome>((resolve) => {
+    resolveOutcome = resolve;
+  });
+  confirmStore.set(key, {
+    promise,
+    outcome: null,
+    expiresAt: Date.now() + CONFIRM_RESULT_TTL_MS,
+  });
+
+  const outcome = await runInvoiceConfirm(businessId, userId, draft, fr);
+  if (outcome.ok) {
+    confirmStore.set(key, { promise: null, outcome, expiresAt: Date.now() + CONFIRM_RESULT_TTL_MS });
+  } else {
+    confirmStore.delete(key);
+  }
+  resolveOutcome(outcome);
+  return confirmResponse(outcome, key, 'create_invoice');
+}
+
+async function runInvoiceConfirm(
+  businessId: string,
+  userId: string,
+  draft: z.infer<typeof invoiceConfirmSchema>['preview'],
+  fr: boolean
+): Promise<ConfirmOutcome> {
+  const title = draft.title.trim();
+  const price = draft.price ?? null;
+  if (price === null) {
+    return { ok: false, status: 400, error: t(fr ? 'fr' : 'en', 'copilot.errors.invoiceNeedsPrice') };
+  }
+
+  // An invoice needs an EXISTING, unambiguous customer - never
+  // auto-created from a draft, and never guessed between duplicate
+  // names (duplicates are allowed in EveryJob). Exact name match only,
+  // same discipline as quote confirms, plus the duplicate check.
+  const candidates = await findCustomerNameCandidates(prisma, businessId, draft.customerName);
+  const exactMatches = candidates.filter(
+    (c) => c.name.trim().toLowerCase() === draft.customerName.trim().toLowerCase()
+  );
+  if (exactMatches.length > 1) {
+    return {
+      ok: false,
+      status: 400,
+      error: t(fr ? 'fr' : 'en', 'copilot.replies.invoiceCustomerAmbiguous').replace(
+        '{customer}',
+        draft.customerName.trim()
+      ),
+    };
+  }
+  const customer = exactMatches[0] ?? null;
+  if (!customer) {
+    return {
+      ok: false,
+      status: 400,
+      error: t(fr ? 'fr' : 'en', 'copilot.replies.invoiceCustomerMissing').replace(
+        '{customer}',
+        draft.customerName.trim()
+      ),
+    };
+  }
+
+  // Server-side money math - the same shared tax engine as the invoice
+  // form and scheduled draft invoices: place of supply (customer's
+  // primary property, else customer province, else business region),
+  // gated on GST/HST registration (M2: unregistered charges no tax),
+  // one line item at the draft amount. QST 9.975% applies to the price
+  // excluding GST - calcTax computes every line on the pre-tax subtotal.
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: { regionCode: true, taxRegion: true, gstHstRegistered: true, timezone: true },
+  });
+  const placeOfSupply = await prisma.customer.findFirst({
+    where: { id: customer.id, businessId },
+    select: {
+      province: true,
+      properties: {
+        where: { isPrimary: true },
+        select: { province: true },
+        take: 1,
+      },
+    },
+  });
+  const taxProvince = resolveTaxProvince({
+    propertyProvince: placeOfSupply?.properties[0]?.province ?? null,
+    customerProvince: placeOfSupply?.province ?? null,
+    businessTaxRegion: business?.taxRegion,
+  });
+  const taxConfig = getTaxConfig(business?.regionCode, taxProvince);
+  const gated = gatedTaxConfig(business?.gstHstRegistered ?? false, taxConfig);
+  const totals = computeQuoteTotals(
+    [{ qty: 1, unitPrice: price }],
+    { type: null, value: null },
+    gated.taxes
+  );
+  const { breakdown: taxBreakdown } = calcTax(price, { taxes: gated.taxes });
+
+  // Idempotency DB fallback: an identical copilot draft invoice created
+  // moments ago resolves to the original - never a duplicate.
+  const recent = await prisma.invoice.findFirst({
+    where: {
+      businessId,
+      customerId: customer.id,
+      totalCents: dollarsToCents(totals.total) ?? BigInt(0),
+      status: 'DRAFT',
+      notes: 'Created via EveryJob Copilot',
+      lineItems: { some: { description: title } },
+      createdAt: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, number: true },
+  });
+  if (recent) {
+    return {
+      ok: true,
+      jobId: recent.id,
+      reply: t(fr ? 'fr' : 'en', 'copilot.replies.invoiceDuplicate')
+        .replace('{number}', String(recent.number))
+        .replace('{title}', title)
+        .replace('{customer}', customer.name)
+        .replace('{total}', formatMoney(totals.total, 'CAD')),
+      duplicate: true,
+    };
+  }
+
+  // Date-only value in the business timezone (invoice convention);
+  // computed before the transaction (connection_limit=1 deadlock rule).
+  const tz = business?.timezone || 'America/Toronto';
+  const dateValue = parseDateInputInTimezone(todayInTimezone(tz), tz);
+
+  const invoice = await prisma.$transaction(async (tx) => {
+    const number = await nextDocumentNumber(tx, businessId, 'INVOICE');
+    const inv = await tx.invoice.create({
+      data: {
+        number,
+        date: dateValue,
+        dueAt: null, // DRAFT: no due date until sent (M10)
+        subtotalCents: dollarsToCents(price) ?? BigInt(0),
+        taxRate: gated.taxRate,
+        taxType: gated.taxType,
+        taxAmountCents: dollarsToCents(totals.taxAmount) ?? BigInt(0),
+        totalCents: dollarsToCents(totals.total) ?? BigInt(0),
+        status: 'DRAFT',
+        notes: 'Created via EveryJob Copilot',
+        customerId: customer.id,
+        businessId,
+        createdBy: userId,
+      },
+    });
+    // M3 tax snapshot, same transaction, same calcTax breakdown.
+    await writeInvoiceTaxLines(tx, inv.id, taxBreakdown, price);
+    await tx.invoiceLineItem.createMany({
+      data: [
+        {
+          invoiceId: inv.id,
+          description: title,
+          qty: 1,
+          unitPriceCents: dollarsToCents(price) ?? BigInt(0),
+          unitCostCents: null,
+          position: 0,
+        },
+      ],
+    });
+    // Money mutation audit inside the tx, like createInvoice.
+    await auditUserAction(
+      tx,
+      { businessId, user: { id: userId } },
+      'MONEY_CREATE',
+      'Invoice',
+      inv.id,
+      undefined,
+      { number: inv.number, totalCents: inv.totalCents.toString(), status: 'DRAFT' }
+    );
+    return inv;
+  });
+
+  return {
+    ok: true,
+    jobId: invoice.id,
+    reply: t(fr ? 'fr' : 'en', 'copilot.replies.invoiceCreated')
+      .replace('{number}', String(invoice.number))
       .replace('{title}', title)
       .replace('{customer}', customer.name)
       .replace('{total}', formatMoney(totals.total, 'CAD')),

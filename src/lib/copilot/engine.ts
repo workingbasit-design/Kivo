@@ -46,6 +46,7 @@ import {
   type CopilotResult,
   type CustomerDraft,
   type QuoteDraft,
+  type InvoiceDraft,
   type JobDraft,
 } from './parse';
 import { findCustomerNameCandidates, exactNameMatch, bestSimilarCandidate } from './match-customer';
@@ -75,6 +76,7 @@ export {
   type CopilotResult,
   type CustomerDraft,
   type QuoteDraft,
+  type InvoiceDraft,
   type JobDraft,
 };
 
@@ -269,6 +271,7 @@ function helpText(lang: CopilotLang, example: string): string {
     `I can help with:\n\n` +
       `• Booking a job - write WhatsApp-style, e.g. "${example}". I'll confirm before booking.\n` +
       `• Adding a customer - "Add a new customer named Priya, 416-555-0100". I confirm before adding.\n` +
+      `• Drafting a quote or invoice - "Draft an invoice for Sarah for $200 furnace tune-up". I confirm before creating, and an invoice is only ever a draft.\n` +
       `• Checking the schedule - "Today's jobs?" or "Tomorrow's jobs?"\n` +
       `• Earnings - "How much did I earn this week?"\n` +
       `• Outstanding payments - "What's outstanding?"\n` +
@@ -279,6 +282,7 @@ function helpText(lang: CopilotLang, example: string): string {
     `Je peux vous aider avec :\n\n` +
       `• Réserver une tâche - écrivez comme sur WhatsApp, par ex. « ${example} ». Je confirmerai avant de réserver.\n` +
       `• Ajouter un client - « Ajouter un nouveau client nommé Priya, 416-555-0100 ». Je confirmerai avant d’ajouter.\n` +
+      `• Préparer un devis ou une facture - « Prépare une facture pour Sarah, 200 $ pour la fournaise ». Je confirmerai avant de créer, et une facture reste toujours un brouillon.\n` +
       `• Voir l'horaire - « Les tâches d'aujourd'hui? » ou « Celles de demain? »\n` +
       `• Les revenus - « Combien ai-je gagné cette semaine? »\n` +
       `• Les paiements impayés - « Combien me doit-on? »\n` +
@@ -672,6 +676,119 @@ export async function runCopilot(
       return { intent, reply: lines.join('\n'), preview: draft, previewKind: 'quote' };
     }
 
+    case 'draft_invoice': {
+      // 2026-12-23 Jobber-gap build: invoice drafting with the same
+      // explicit-confirmation discipline as draft_quote, but stricter -
+      // an invoice is a bill, so a missing/ambiguous customer or a missing
+      // amount asks a clarifying question and creates NOTHING (no preview
+      // card to fat-finger). The amount is never suggested from history.
+      // Confirmation (API route) creates a DRAFT invoice only; nothing is
+      // sent to the customer.
+      const serviceTitle = extractServiceTitle(message);
+      const customerName =
+        opts.customerNameOverride ?? extractCustomerName(message) ?? followUpName ?? '';
+      const price = extractMoney(message);
+
+      if (!customerName) {
+        return {
+          intent,
+          reply: pick(
+            lang,
+            'Sure - who is the invoice for, and for how much? For example: "Draft an invoice for Sarah for $200 furnace tune-up". I’ll show a preview and only create a draft invoice when you confirm.',
+            'Bien sûr - la facture est pour qui, et pour quel montant? Par exemple : « Prépare une facture pour Sarah, 200 $ pour la fournaise ». Je montrerai un aperçu et je ne créerai un brouillon de facture qu’après votre confirmation.'
+          ),
+        };
+      }
+      if (price === null) {
+        return {
+          intent,
+          reply: pick(
+            lang,
+            `How much should the invoice for ${customerName} be? Tell me the amount and the work, e.g. "Draft an invoice for ${customerName} for $200 furnace tune-up". Nothing has been created.`,
+            `Quel montant pour la facture de ${customerName}? Dites-moi le montant et le travail, par ex. « Prépare une facture pour ${customerName}, 200 $ pour la fournaise ». Rien n’a été créé.`
+          ),
+        };
+      }
+
+      // Customer matching - same exact-match discipline as draft_quote,
+      // but ambiguity clarifies instead of previewing: duplicate names
+      // are allowed in EveryJob, so two exact matches must never bind to
+      // whichever row came first, and a near match is a question
+      // ("Did you mean ...?" - the repair flow re-runs this prompt with
+      // the confirmed name), never a guess. A customer is never
+      // auto-created from an invoice draft.
+      const candidates = await findCustomerNameCandidates(prisma, businessId, customerName);
+      const exactMatches = candidates.filter(
+        (c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase()
+      );
+      if (exactMatches.length > 1) {
+        return {
+          intent,
+          reply: pick(
+            lang,
+            `You have ${exactMatches.length} customers named "${exactMatches[0].name}", so I don’t know which one to bill. Add a distinguishing detail to one of their names, or create the invoice from the Invoices page where you can pick the exact customer. Nothing has been created.`,
+            `Vous avez ${exactMatches.length} clients nommés « ${exactMatches[0].name} », je ne sais donc pas lequel facturer. Ajoutez un détail distinctif à l’un des noms, ou créez la facture depuis la page Factures où vous pouvez choisir le bon client. Rien n’a été créé.`
+          ),
+        };
+      }
+      if (exactMatches.length === 0) {
+        const similarCustomer =
+          candidates.length > 0
+            ? bestSimilarCandidate(candidates, customerName)?.name ?? null
+            : null;
+        if (similarCustomer) {
+          return {
+            intent,
+            reply: pick(
+              lang,
+              `I couldn’t find "${customerName}" in your customers. Did you mean "${similarCustomer}"? Reply yes and I’ll draft the invoice for them - nothing has been created yet.`,
+              `Je n’ai pas trouvé « ${customerName} » dans vos clients. Vouliez-vous dire « ${similarCustomer} »? Répondez oui et je préparerai la facture pour ce client - rien n’a encore été créé.`
+            ),
+          };
+        }
+        return {
+          intent,
+          reply: pick(
+            lang,
+            `"${customerName}" isn’t in your customers yet, so I can’t draft an invoice for them. Add them first (say "Add a new customer named ${customerName}"), then ask me again. Nothing has been created.`,
+            `« ${customerName} » ne figure pas encore dans vos clients, je ne peux donc pas préparer de facture pour ce client. Ajoutez-le d’abord (dites « Ajouter un nouveau client nommé ${customerName} »), puis redemandez-moi. Rien n’a été créé.`
+          ),
+        };
+      }
+
+      const draft: InvoiceDraft = {
+        title: serviceTitle ?? 'General Service',
+        // Stored spelling, so draft, note and confirm agree (same rule as
+        // draft_quote, 2026-12-08 deep test Bug 3).
+        customerName: exactMatches[0].name,
+        price,
+        priceSource: 'said',
+        notes: null,
+      };
+
+      const lines = [
+        pick(lang, "Here's the invoice draft - please confirm?", 'Voici le brouillon de facture - confirmez-vous?'),
+        '',
+        `${pick(lang, 'Service', 'Service')}: ${draft.title}`,
+        `${pick(lang, 'Customer', 'Client')}: ${draft.customerName}`,
+        `${pick(lang, 'Amount', 'Montant')}: ${formatMoney(draft.price ?? 0, currency)}`,
+        '',
+        pick(
+          lang,
+          `Note: ${draft.customerName} is already in your customers. Tax is added on confirmation using your tax settings.`,
+          `Note : ${draft.customerName} est déjà dans vos clients. La taxe sera ajoutée à la confirmation selon vos réglages de taxes.`
+        ),
+        '',
+        pick(
+          lang,
+          'The draft invoice is only created when you confirm - nothing is sent to the customer.',
+          'Le brouillon de facture ne sera créé qu’après votre confirmation - rien n’est envoyé au client.'
+        ),
+      ];
+
+      return { intent, reply: lines.join('\n'), preview: draft, previewKind: 'invoice' };
+    }
+
     case 'create_customer': {
       // Brand-new customer - always previewed, never created silently.
       const name = opts.customerNameOverride ?? extractCustomerName(message) ?? '';
@@ -833,9 +950,8 @@ export async function runCopilot(
     }
 
     case 'out_of_scope': {
-      // Tailored guidance when the user asked to create an invoice or quote
-      // (the copilot can't create those - point to the right page instead of
-      // the generic out-of-scope text).
+      // Tailored guidance for invoice/quote asks that are not drafting
+      // requests (drafting itself is draft_invoice / draft_quote above).
       const t = norm(message);
       if (hasAny(' ' + t + ' ', [' expense ', ' expenses ', ' depense ', ' depenses '])) {
         return {
@@ -852,8 +968,8 @@ export async function runCopilot(
           intent,
           reply: pick(
             lang,
-            'I can’t create invoices - but you can in seconds from the Invoices page: open Invoices → New invoice, pick the customer, add line items, and send it. Want me to explain any of those steps?',
-            'Je ne peux pas créer de factures - mais vous pouvez le faire en quelques secondes depuis la page Factures : ouvrez Factures → Nouvelle facture, choisissez le client, ajoutez les lignes et envoyez-la. Voulez-vous que j’explique une de ces étapes?'
+            'I can draft an invoice for you - just say e.g. "Draft an invoice for Sarah for $200 furnace tune-up" and I’ll preview it for your confirmation. Sending and payments stay on the Invoices page.',
+            'Je peux préparer une facture pour vous - dites par exemple « Prépare une facture pour Sarah, 200 $ pour la fournaise » et je montrerai un aperçu pour votre confirmation. L’envoi et les paiements restent sur la page Factures.'
           ),
         };
       }
@@ -862,8 +978,8 @@ export async function runCopilot(
           intent,
           reply: pick(
             lang,
-            'I can’t create quotes - but you can in seconds from the Quotes page: open Quotes → New quote, pick the customer, add line items, and send it. Want me to explain any of those steps?',
-            'Je ne peux pas créer de soumissions - mais vous pouvez le faire en quelques secondes depuis la page Soumissions : ouvrez Soumissions → Nouvelle soumission, choisissez le client, ajoutez les lignes et envoyez-la. Voulez-vous que j’explique une de ces étapes?'
+            'I can draft a quote for you - just say e.g. "Draft a quote for Sarah for furnace tune-up, $200" and I’ll preview it for your confirmation. Sending stays on the Quotes page.',
+            'Je peux préparer un devis pour vous - dites par exemple « Prépare un devis pour Sarah pour la fournaise, 200 $ » et je montrerai un aperçu pour votre confirmation. L’envoi reste sur la page Devis.'
           ),
         };
       }

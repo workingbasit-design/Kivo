@@ -505,3 +505,114 @@ test('engine: bare "Yes" with no suggestion in history still clarifies (no mis-r
   assert.doesNotMatch(res.reply, /quote draft/i);
   assert.match(res.reply, /didn.t quite catch that/i);
 });
+
+// --- 2026-12-23 Jobber-gap build: draft_invoice ---------------------------
+// Copilot used to refuse invoice drafting in en/fr. Now it previews a
+// draft invoice for explicit confirmation, and clarifies (creating
+// nothing, no preview card) when the customer or amount is missing or
+// the customer match is ambiguous. convo() asserts zero DB writes.
+
+test('engine: draft_invoice previews for an exact customer, writes nothing', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-1', name: 'Sarah' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Draft an invoice for Sarah for $200 furnace tune-up',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write before confirmation');
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.previewKind, 'invoice');
+  assert.ok(res.preview, 'expected an invoice preview');
+  assert.equal(res.preview.customerName, 'Sarah');
+  assert.equal(res.preview.price, 200);
+  assert.equal(res.preview.priceSource, 'said');
+  assert.match(res.reply, /invoice draft - please confirm/i);
+  assert.match(res.reply, /only created when you confirm/i);
+  assert.match(res.reply, /nothing is sent/i);
+  assert.doesNotMatch(res.reply, /can.t create invoices/i);
+});
+
+test('engine: draft_invoice in French previews in French', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-1', name: 'Sarah Tremblay' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Prépare une facture pour Sarah Tremblay, 250 $ pour la fournaise',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write before confirmation');
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.previewKind, 'invoice');
+  assert.equal(res.preview?.customerName, 'Sarah Tremblay');
+  assert.equal(res.preview?.price, 250);
+  assert.match(res.reply, /brouillon de facture - confirmez-vous/i);
+  assert.match(res.reply, /rien n.est envoyé/i);
+});
+
+test('engine: draft_invoice with no amount clarifies, no preview', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-1', name: 'Sarah' }]);
+  const res = await runCopilot('biz-test', 'user-test', 'Draft an invoice for Sarah for furnace tune-up', []);
+  assert.equal(writeCalls.length, 0);
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.preview, undefined, 'missing amount must not produce a confirmable preview');
+  assert.match(res.reply, /How much should the invoice for Sarah be/i);
+  assert.match(res.reply, /Nothing has been created/i);
+});
+
+test('engine: draft_invoice with no customer clarifies, no preview', async () => {
+  const res = await convo('Create an invoice for $500');
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.preview, undefined);
+  assert.match(res.reply, /who is the invoice for/i);
+});
+
+test('engine: draft_invoice for an unknown customer clarifies, never guess-creates', async () => {
+  const res = await convo('Draft an invoice for Nobody Here for $200 plumbing');
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.preview, undefined);
+  assert.match(res.reply, /isn.t in your customers yet/i);
+  assert.match(res.reply, /Nothing has been created/i);
+});
+
+test('engine: draft_invoice with a near match asks "Did you mean", no preview', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-d', name: 'QATEST Cust D' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Draft an invoice for QATEST Cust for $150 furnace tune-up',
+    []
+  );
+  assert.equal(writeCalls.length, 0);
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.preview, undefined, 'a near match must clarify, not preview');
+  assert.match(res.reply, /Did you mean "QATEST Cust D"\?/);
+});
+
+test('engine: draft_invoice with duplicate exact names clarifies, no preview', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [
+    { id: 'cust-1', name: 'Sarah' },
+    { id: 'cust-2', name: 'Sarah' },
+  ]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Draft an invoice for Sarah for $200 furnace tune-up',
+    []
+  );
+  assert.equal(writeCalls.length, 0);
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.preview, undefined, 'ambiguous customer must not preview');
+  assert.match(res.reply, /2 customers named "Sarah"/i);
+  assert.match(res.reply, /Nothing has been created/i);
+});

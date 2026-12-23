@@ -13,6 +13,7 @@ export type CopilotIntent =
   | 'create_job'
   | 'create_customer'
   | 'draft_quote'
+  | 'draft_invoice'
   | 'ask_schedule'
   | 'find_customer'
   | 'ask_customers'
@@ -58,12 +59,27 @@ export interface QuoteDraft {
   notes: string | null;
 }
 
+/**
+ * Draft for a new invoice - always previewed, never silent, and only ever
+ * created as a DRAFT on explicit confirmation (2026-12-23 Jobber-gap build:
+ * Copilot used to refuse invoice drafting outright in en/fr). Unlike a
+ * quote, the price is never suggested from history: an invoice is a bill,
+ * so the amount must come from the user's own words.
+ */
+export interface InvoiceDraft {
+  title: string;
+  customerName: string;
+  price: number | null;
+  priceSource: 'said' | 'none';
+  notes: string | null;
+}
+
 export interface CopilotResult {
   intent: CopilotIntent;
   reply: string;
-  preview?: JobDraft | CustomerDraft | QuoteDraft;
+  preview?: JobDraft | CustomerDraft | QuoteDraft | InvoiceDraft;
   /** Which kind of record the preview would create. */
-  previewKind?: 'job' | 'customer' | 'quote';
+  previewKind?: 'job' | 'customer' | 'quote' | 'invoice';
   data?: Record<string, unknown>;
 }
 
@@ -1219,18 +1235,25 @@ export function detectIntent(raw: string, followUpName: string | null = null): C
 
   // 0b. Quote drafting - "draft/make/prepare a quote for X" produces a
   // previewed quote draft (with price suggested from history when the user
-  // doesn't name one). Plain "create an invoice" stays out of scope.
+  // doesn't name one).
   if (
     hasAny(text, [' quote ', ' quotes ', ' devis ', ' soumission ', ' soumissions ']) &&
     hasAny(text, [' draft ', ' prepare ', ' make ', ' create ', ' new ', ' redige ', ' rediger ', ' preparer ', ' prepare ', ' creer ', ' cree ', ' nouveau ', ' nouvelle '])
   ) {
     return 'draft_quote';
   }
+  // 0b2. Invoice drafting (2026-12-23 Jobber-gap build) - same explicit-
+  // confirmation discipline as draft_quote: "draft/create an invoice for X
+  // for $Y", "prépare/crée une facture pour X". This replaces the old
+  // out_of_scope refusal. A payment-reminder request that merely mentions
+  // an invoice ("draft a reminder about her invoice") is NOT an invoice
+  // draft - the reminder intent below owns it.
   if (
     hasAny(text, [' invoice ', ' invoices ', ' facture ', ' factures ']) &&
-    hasAny(text, [' create ', ' make ', ' new ', ' creer ', ' cree ', ' nouveau ', ' nouvelle '])
+    hasAny(text, [' draft ', ' prepare ', ' make ', ' create ', ' new ', ' redige ', ' rediger ', ' preparer ', ' creer ', ' cree ', ' nouveau ', ' nouvelle ']) &&
+    !hasAny(text, [' reminder ', ' remind ', ' rappel ', ' rappelle ', ' rappeler ', ' relance '])
   ) {
-    return 'out_of_scope';
+    return 'draft_invoice';
   }
 
   // 0c. Expense creation - the copilot cannot record expenses. Without this

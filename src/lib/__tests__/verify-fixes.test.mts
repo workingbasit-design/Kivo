@@ -82,10 +82,12 @@ test('9. "Add customer John Smith with phone +14165550123" parses name+phone', a
   assert.ok(extractPhone(msg));
 });
 
-test('10. "Create an invoice for $500" guides to Invoices, not a job', async () => {
+test('10. "Create an invoice for $500" drafts an invoice and clarifies, not a job', async () => {
+  // 2026-12-23: invoice drafting is supported now. With no customer named
+  // it clarifies and creates nothing - still never a job booking.
   const r = await ask('Create an invoice for $500', []);
-  assert.equal(r.intent, 'out_of_scope');
-  assert.match(r.reply, /Invoices page/i);
+  assert.equal(r.intent, 'draft_invoice');
+  assert.match(r.reply, /who is the invoice for/i);
   assert.equal(r.preview, undefined);
 });
 

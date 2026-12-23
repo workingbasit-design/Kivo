@@ -22,6 +22,7 @@ import { expiryEndOfDay, isQuoteExpired, isValidDateKey } from '@/lib/quote-expi
 import {
   computeQuoteTotals,
   quoteAddonTaxes,
+  quoteAgreedTotal,
   quoteDisplayTax,
   quoteTotalWithAddons,
   type DiscountType,
@@ -132,7 +133,13 @@ function parseLineItems(raw: string | null): { items?: LineItem[]; error?: strin
 async function ownedQuote(businessId: string, id: string) {
   return prisma.quote.findFirst({
     where: { id, businessId },
-    include: { customer: true },
+    include: {
+      customer: true,
+      addons: { select: { priceCents: true, selected: true } },
+      business: {
+        select: { regionCode: true, taxRegion: true, gstHstRegistered: true },
+      },
+    },
   });
 }
 
@@ -525,16 +532,32 @@ export async function recordQuoteDeposit(
   if (!Number.isFinite(amount) || amount <= 0) {
     return { error: 'Enter an amount greater than 0.' };
   }
-  // Cap cumulative deposits at the quote total - a single-deposit check
-  // alone would let two 60% deposits over-collect on the same quote.
+  // Cap cumulative deposits at the AGREED total (base + selected
+  // add-ons + tax, 2026-12-23 tester Leg B) - a single-deposit check
+  // alone would let two 60% deposits over-collect on the same quote,
+  // and the base-only cap rejected deposits the client actually owes.
+  const agreedTotalCents =
+    dollarsToCents(
+      quoteAgreedTotal(
+        centsToDollars(quote.totalCents),
+        quote.taxType,
+        quote.taxRate,
+        quote.business.gstHstRegistered,
+        getTaxConfig(quote.business.regionCode, quote.business.taxRegion).taxes,
+        quote.addons.map((a) => ({
+          price: centsToDollars(a.priceCents),
+          selected: a.selected,
+        }))
+      )
+    ) ?? quote.totalCents;
   const existing = await prisma.quoteDeposit.aggregate({
     where: { quoteId, businessId, status: 'COMPLETED' },
     _sum: { amountCents: true },
   });
   const alreadyPaidCents = existing._sum?.amountCents ?? BigInt(0);
   const amountCents = dollarsToCents(amount) ?? BigInt(0);
-  if (alreadyPaidCents + amountCents > quote.totalCents) {
-    const remainingCents = quote.totalCents - alreadyPaidCents;
+  if (alreadyPaidCents + amountCents > agreedTotalCents) {
+    const remainingCents = agreedTotalCents - alreadyPaidCents;
     return {
       error:
         remainingCents > BigInt(0)

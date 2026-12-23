@@ -109,7 +109,13 @@ describe('M2 - tax only when registered to collect it', () => {
   it('Settings exposes the toggle and persists it', () => {
     assert.match(readCode('src/components/SettingsForm.tsx'), /name="gstHstRegistered"/);
     const action = readCode('src/app/actions/settings.ts');
-    assert.match(action, /gstHstRegistered: z\.coerce\.boolean\(\)/);
+    // Schema extracted to a pure lib module (2026-12-23) so the settings
+    // phone/WhatsApp validation is unit-testable; the action imports it.
+    assert.match(action, /businessSettingsSchema/);
+    assert.match(
+      readCode('src/lib/business-settings-schema.ts'),
+      /gstHstRegistered: z\.coerce\.boolean\(\)/
+    );
     assert.match(action, /gstHstRegistered,/);
   });
 

@@ -134,5 +134,23 @@ test('buildExplainerStrings resolves every key through one lookup', () => {
   const s = buildExplainerStrings((k) => `X:${k}`);
   assert.equal(s.title, 'X:title');
   assert.equal(s.statusDeclined, 'X:statusDeclined');
-  assert.equal(Object.keys(s).length, 26);
+  assert.equal(Object.keys(s).length, 27); // +addons (2026-12-23)
+});
+
+test('quote: selected add-ons line sits between discount and taxes', () => {
+  const lines = buildQuoteExplainerLines({
+    subtotal: '$100.00',
+    discount: null,
+    addons: { label: 'Included add-ons', amount: '$20.00' },
+    taxes: [{ name: 'HST', rate: 13, amount: '$15.60' }],
+    total: '$135.60',
+    status: 'APPROVED',
+    strings: { ...EN, addons: '{label} add {amount} before tax.', totalQuote: 'Total {total}.' },
+  });
+  assert.deepEqual(
+    lines.map((l) => l.label),
+    ['EN:labelSubtotal', 'Included add-ons', 'HST 13%', 'EN:labelTotal', 'EN:labelStatus'],
+  );
+  assert.equal(lines[1].text, 'Included add-ons add $20.00 before tax.');
+  assert.match(lines.at(-2)!.text, /\$135\.60/);
 });

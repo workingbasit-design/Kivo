@@ -133,3 +133,118 @@ test('route: quote confirm with an unmatched customer names the actual failure',
   assert.equal(status, 400, JSON.stringify(body));
   assert.match(body.error, /isn't in your customers/);
 });
+
+// --- 2026-12-23 Jobber-gap build: draft_invoice ---------------------------
+// The refusal is gone: a draft_invoice message returns a confirmable
+// preview (creating nothing), and only an explicit confirm creates a
+// DRAFT invoice - tenant-scoped, tax via the shared calcTax engine.
+
+async function postInvoiceConfirm(preview, idempotencyKey) {
+  const req = new Request('http://localhost/api/copilot', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      confirm: true,
+      previewType: 'invoice',
+      preview,
+      idempotencyKey,
+    }),
+  });
+  const res = await POST(req);
+  return { status: res.status, body: await res.json() };
+}
+
+/** Fixtures for an invoice confirm: existing customer, QC business, GST/QST registered. */
+function invoiceConfirmFixtures() {
+  stub.setFixture('customer', 'findMany', [{ id: 'cust-1', name: 'Sarah' }]);
+  stub.setFixture('business', 'findUnique', {
+    regionCode: 'CA',
+    taxRegion: 'QC',
+    gstHstRegistered: true,
+    timezone: 'America/Toronto',
+  });
+  stub.setFixture('invoice', 'create', { id: 'inv-1', number: 'INV-0007', totalCents: 11498n });
+}
+
+test('route: draft_invoice returns needsConfirm + previewKind invoice, creates nothing', async () => {
+  stub.setFixture('customer', 'findMany', [{ id: 'cust-1', name: 'Sarah' }]);
+  const { status, body } = await postMessage('Draft an invoice for Sarah for $200 furnace tune-up');
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.intent, 'draft_invoice');
+  assert.equal(body.needsConfirm, true, 'the widget renders the card only when needsConfirm');
+  assert.equal(body.previewKind, 'invoice');
+  assert.ok(body.preview, 'expected an invoice draft preview');
+  assert.equal(body.preview.price, 200);
+  assert.doesNotMatch(body.reply, /can.t create invoices/i, 'the old refusal must be gone');
+  const invoiceWrites = writeCalls.filter(
+    (w) => w.model === 'invoice' || w.model === 'invoiceLineItem' || w.model === 'invoiceTaxLine'
+  );
+  assert.equal(invoiceWrites.length, 0, 'no confirm = no invoice created');
+});
+
+test('route: invoice confirm creates a DRAFT with GST+QST via shared tax calc', async () => {
+  invoiceConfirmFixtures();
+  const { status, body } = await postInvoiceConfirm(
+    { title: 'HVAC Service', customerName: 'Sarah', price: 100 },
+    'test-invoice-qc-1'
+  );
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.created, true);
+  assert.equal(body.intent, 'create_invoice');
+  assert.match(body.reply, /Draft invoice created/);
+  assert.match(body.reply, /INV-0007/);
+  // $100 + GST 5% ($5.00) + QST 9.975% on the pre-GST price ($9.98) = $114.98.
+  assert.match(body.reply, /114\.98/);
+  const line = writeCalls.find((w) => w.model === 'invoiceLineItem' && w.method === 'createMany');
+  assert.ok(line, 'expected an invoice line item write');
+  assert.equal(line.args.data[0].unitPriceCents, 10000n);
+  const taxLines = writeCalls.find((w) => w.model === 'invoiceTaxLine' && w.method === 'createMany');
+  assert.ok(taxLines, 'expected the M3 tax snapshot write');
+  const byType = Object.fromEntries(taxLines.args.data.map((r) => [r.taxType, r]));
+  assert.equal(byType.GST.amountCents, 500n);
+  assert.equal(byType.QST.amountCents, 998n, 'QST 9.975% on price excluding GST');
+  assert.equal(byType.QST.rateBps, 9975);
+  // The audit write records the DRAFT status (invoice.create itself is
+  // fixture-backed, so it is not in writeCalls).
+  const audit = writeCalls.find((w) => w.model === 'auditEvent');
+  assert.ok(audit, 'expected a money-mutation audit write');
+  assert.match(JSON.stringify(audit.args, (_k, v) => (typeof v === 'bigint' ? String(v) : v)), /DRAFT/);
+});
+
+test('route: invoice confirm with an unmatched customer creates nothing', async () => {
+  stub.setFixture('customer', 'findMany', []);
+  stub.setFixture('business', 'findUnique', { regionCode: 'CA', taxRegion: 'ON', gstHstRegistered: true });
+  const { status, body } = await postInvoiceConfirm(
+    { title: 'HVAC Service', customerName: 'Nobody', price: 100 },
+    'test-invoice-nocust-1'
+  );
+  assert.equal(status, 400, JSON.stringify(body));
+  assert.match(body.error, /isn't in your customers/);
+  assert.equal(writeCalls.filter((w) => w.model.startsWith('invoice')).length, 0);
+});
+
+test('route: invoice confirm with duplicate exact names is ambiguous, creates nothing', async () => {
+  stub.setFixture('customer', 'findMany', [
+    { id: 'cust-1', name: 'Sarah' },
+    { id: 'cust-2', name: 'Sarah' },
+  ]);
+  stub.setFixture('business', 'findUnique', { regionCode: 'CA', taxRegion: 'ON', gstHstRegistered: true });
+  const { status, body } = await postInvoiceConfirm(
+    { title: 'HVAC Service', customerName: 'Sarah', price: 100 },
+    'test-invoice-ambig-1'
+  );
+  assert.equal(status, 400, JSON.stringify(body));
+  assert.match(body.error, /more than one customer named/);
+  assert.equal(writeCalls.filter((w) => w.model.startsWith('invoice')).length, 0);
+});
+
+test('route: invoice confirm without an amount is rejected', async () => {
+  invoiceConfirmFixtures();
+  const { status, body } = await postInvoiceConfirm(
+    { title: 'HVAC Service', customerName: 'Sarah', price: null },
+    'test-invoice-noprice-1'
+  );
+  assert.equal(status, 400, JSON.stringify(body));
+  assert.match(body.error, /Add an amount/);
+  assert.equal(writeCalls.filter((w) => w.model.startsWith('invoice')).length, 0);
+});

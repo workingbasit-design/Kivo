@@ -11,7 +11,7 @@ import { lineMargin, summarizeLineMargins } from '@/lib/line-margin';
 import MoneyText from '@/components/MoneyText';
 import DateTimeText from '@/components/DateTimeText';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
-import { quoteAddonTaxes, quoteDisplayTax, quoteTaxApplies, quoteTotalWithAddons } from '@/lib/quote-totals';
+import { quoteAddonTaxes, quoteBreakdownWithAddons, quoteDisplayTax, quoteTaxApplies } from '@/lib/quote-totals';
 import {
   defaultTaxSelection,
   selectionForProvince,
@@ -160,9 +160,13 @@ export default async function QuoteDetailPage({
   // client approved and invoicing will bill), not the base-only total
   // (2026-12-17 tester D3 observation). Tax once on base+add-ons.
   const selectedAddons = quote.addons.filter((a) => a.selected);
-  const headerTotal =
+  // Breakdown with selected add-ons (2026-12-23 tester Leg B): tax is
+  // recomputed on base + add-ons so the printed lines sum to the agreed
+  // total (Subtotal $100 + add-on $20 + HST $15.60 = $135.60), instead
+  // of base-only lines followed by a higher "your total".
+  const breakdown =
     selectedAddons.length > 0
-      ? quoteTotalWithAddons(
+      ? quoteBreakdownWithAddons(
           taxable,
           selectedAddons.map((a) => ({ price: centsToDollars(a.priceCents), selected: true })),
           quoteAddonTaxes(
@@ -172,7 +176,9 @@ export default async function QuoteDetailPage({
             taxConfig.taxes
           )
         )
-      : totalDollars;
+      : null;
+  const headerTotal = breakdown ? breakdown.total : totalDollars;
+  const displayTaxLines = breakdown ? breakdown.taxLines : taxLines;
   // D1: declined / expired (draft or sent past valid-until) quotes take
   // no deposits — hide both record forms; the actions enforce it too.
   const depositBlock = quoteDepositBlock(quote);
@@ -199,6 +205,9 @@ export default async function QuoteDetailPage({
           variant="secondary"
         >
           {t(locale, 'quotes.templates.saveAsTemplate')}
+        </Button>
+        <Button href={`/quotes/${quote.id}/print`} variant="secondary">
+          {t(locale, 'quotes.print.button')}
         </Button>
       </div>
 
@@ -242,13 +251,13 @@ export default async function QuoteDetailPage({
                 <WhatsAppButton
                   phone={quote.customer.phone}
                   regionCode={quote.business.regionCode}
-                  message={`Hi ${quote.customer.name}! ${quote.business.name ?? 'We'} prepared quote ${quote.number} (${quote.title}) for you - total ${formatMoney(centsToDollars(quote.totalCents), currency, moneyLocale)}. Just reply if you have any questions.`}
+                  message={`Hi ${quote.customer.name}! ${quote.business.name ?? 'We'} prepared quote ${quote.number} (${quote.title}) for you - total ${formatMoney(headerTotal, currency, moneyLocale)}. Just reply if you have any questions.`}
                   label="WhatsApp"
                 />
                 <SmsButton
                   phone={quote.customer.phone}
                   regionCode={quote.business.regionCode}
-                  message={`Hi ${quote.customer.name}! ${quote.business.name ?? 'We'} prepared quote ${quote.number} (${quote.title}) for you - total ${formatMoney(centsToDollars(quote.totalCents), currency, moneyLocale)}. Just reply if you have any questions.`}
+                  message={`Hi ${quote.customer.name}! ${quote.business.name ?? 'We'} prepared quote ${quote.number} (${quote.title}) for you - total ${formatMoney(headerTotal, currency, moneyLocale)}. Just reply if you have any questions.`}
                   label="SMS"
                 />
               </div>
@@ -312,7 +321,18 @@ export default async function QuoteDetailPage({
               <dd className="font-semibold">−<MoneyText dollars={discountAmount} locale={locale} /></dd>
             </div>
           )}
-          {taxLines.map((l) => (
+          {breakdown &&
+            selectedAddons.map((a) => (
+              <div key={a.id} className="flex justify-between text-ink-2">
+                <dt>
+                  {L('quotes.portal.includedAddons')} · {a.title}
+                </dt>
+                <dd className="font-semibold">
+                  +<MoneyText dollars={centsToDollars(a.priceCents)} locale={locale} />
+                </dd>
+              </div>
+            ))}
+          {displayTaxLines.map((l) => (
             <div key={l.name} className="flex justify-between text-ink-2">
               <dt>
                 {l.name} {l.rate}%
@@ -322,7 +342,7 @@ export default async function QuoteDetailPage({
           ))}
           <div className="flex justify-between items-center text-base bg-asphalt text-hero-ink rounded-xl px-4 py-3 -mx-1 mt-2">
             <dt className="font-bold">{L('t10money.totalLabel')}</dt>
-            <dd className="font-bold"><MoneyText dollars={centsToDollars(quote.totalCents)} locale={locale} /></dd>
+            <dd className="font-bold"><MoneyText dollars={headerTotal} locale={locale} /></dd>
           </div>
         </dl>
 
@@ -367,12 +387,18 @@ export default async function QuoteDetailPage({
             discount: showDiscount
               ? { label: discountLabel, amount: formatMoney(discountAmount, currency, moneyLocale) }
               : null,
-            taxes: taxLines.map((l) => ({
+            addons: breakdown
+              ? {
+                  label: L('quotes.portal.includedAddons'),
+                  amount: formatMoney(breakdown.addonsTotal, currency, moneyLocale),
+                }
+              : null,
+            taxes: displayTaxLines.map((l) => ({
               name: l.name,
               rate: l.rate,
               amount: formatMoney(l.amount, currency, moneyLocale),
             })),
-            total: formatMoney(centsToDollars(quote.totalCents), currency, moneyLocale),
+            total: formatMoney(headerTotal, currency, moneyLocale),
             status: quote.status,
             strings: buildExplainerStrings((k) => L(`explainer.${k}`)),
           })}
@@ -478,7 +504,7 @@ export default async function QuoteDetailPage({
       {/* Record-only deposits: Interac/cash/cheque collected outside EveryJob.
           Hidden on declined/expired quotes (D1); server enforces too. */}
       {!depositBlock && (
-        <RecordDepositForm quoteId={quote.id} locale={locale} maxAmount={centsToDollars(quote.totalCents)} />
+        <RecordDepositForm quoteId={quote.id} locale={locale} maxAmount={headerTotal} />
       )}
 
       <Card className="p-6">

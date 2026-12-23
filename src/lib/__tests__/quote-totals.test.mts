@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   computeQuoteTotals,
   quoteAddonTaxes,
+  quoteBreakdownWithAddons,
   quoteAgreedTotal,
   quoteDisplayTax,
   quoteTaxApplies,
@@ -372,5 +373,92 @@ test('quoteAgreedTotal: no add-ons (or none selected) = stored base exactly', ()
       { price: 20, selected: false },
     ]),
     114.98
+  );
+});
+
+/* ---- quoteBreakdownWithAddons (2026-12-23 tester Leg B) ----
+ * The pro/public breakdown printed base-only lines (Subtotal $100 /
+ * HST $13 / Total $113) then "Your total $135.60" — the printed lines
+ * did not sum. The breakdown recomputes tax on base + selected
+ * add-ons so subtotal + add-ons + tax lines = total exactly. */
+
+test('quoteBreakdownWithAddons: ON $100 + $20 add-on, HST $15.60, total $135.60', () => {
+  const r = quoteBreakdownWithAddons(
+    100,
+    [{ price: 20, selected: true }],
+    [{ name: 'HST', rate: 13 }]
+  );
+  assert.equal(r.addonsTotal, 20);
+  assert.equal(r.taxable, 120);
+  assert.deepEqual(r.taxLines, [{ name: 'HST', rate: 13, amount: 15.6 }]);
+  assert.equal(r.taxAmount, 15.6);
+  assert.equal(r.total, 135.6);
+  // Printed lines sum: subtotal + add-ons + tax = total.
+  assert.equal(100 + r.addonsTotal + r.taxAmount, r.total);
+});
+
+test('quoteBreakdownWithAddons: QC GST + QST on base+add-on, QST excluding GST', () => {
+  // $100 + $20 = $120; GST 5% $6.00 + QST 9.975% of $120 (GST
+  // excluded) $11.97 = $137.97, matching an invoice on $120.
+  const r = quoteBreakdownWithAddons(
+    100,
+    [{ price: 20, selected: true }],
+    [
+      { name: 'GST', rate: 5 },
+      { name: 'QST', rate: 9.975 },
+    ]
+  );
+  assert.equal(r.addonsTotal, 20);
+  assert.deepEqual(r.taxLines, [
+    { name: 'GST', rate: 5, amount: 6 },
+    { name: 'QST', rate: 9.975, amount: 11.97 },
+  ]);
+  assert.equal(r.taxAmount, 17.97);
+  assert.equal(r.total, 137.97);
+});
+
+test('quoteBreakdownWithAddons: no add-ons = base breakdown', () => {
+  const r = quoteBreakdownWithAddons(100, [], [{ name: 'HST', rate: 13 }]);
+  assert.equal(r.addonsTotal, 0);
+  assert.equal(r.taxable, 100);
+  assert.deepEqual(r.taxLines, [{ name: 'HST', rate: 13, amount: 13 }]);
+  assert.equal(r.total, 113);
+});
+
+test('quoteBreakdownWithAddons: unselected add-ons are ignored', () => {
+  const r = quoteBreakdownWithAddons(
+    100,
+    [
+      { price: 20, selected: false },
+      { price: 10, selected: true },
+    ],
+    [{ name: 'HST', rate: 13 }]
+  );
+  assert.equal(r.addonsTotal, 10);
+  assert.equal(r.taxable, 110);
+  assert.equal(r.taxAmount, 14.3);
+  assert.equal(r.total, 124.3);
+});
+
+test('quoteBreakdownWithAddons: no-tax quote has no tax lines', () => {
+  const r = quoteBreakdownWithAddons(100, [{ price: 20, selected: true }], []);
+  assert.equal(r.addonsTotal, 20);
+  assert.deepEqual(r.taxLines, []);
+  assert.equal(r.taxAmount, 0);
+  assert.equal(r.total, 120);
+});
+
+test('quoteBreakdownWithAddons: total always equals quoteTotalWithAddons', () => {
+  const addons = [
+    { price: 33.33, selected: true },
+    { price: 9.99, selected: false },
+  ];
+  const taxes = [
+    { name: 'GST', rate: 5 },
+    { name: 'QST', rate: 9.975 },
+  ];
+  assert.equal(
+    quoteBreakdownWithAddons(87.65, addons, taxes).total,
+    quoteTotalWithAddons(87.65, addons, taxes)
   );
 });

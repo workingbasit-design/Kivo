@@ -12,6 +12,7 @@ import { t } from '@/lib/i18n';
 import { getTaxConfig, splitStoredTax } from '@/lib/tax';
 import {
   quoteAddonTaxes,
+  quoteBreakdownWithAddons,
   quoteDisplayTax,
   quoteTaxApplies,
   quoteTotalWithAddons,
@@ -151,6 +152,21 @@ export default async function QuotePortalPage({
       ) * 100
     )
   );
+  // Breakdown with selected add-ons (2026-12-23 tester Leg B): tax
+  // recomputed on base + add-ons so the printed lines sum to the
+  // agreed total, instead of base-only lines + a higher "your total".
+  const breakdown =
+    selectedAddons.length > 0
+      ? quoteBreakdownWithAddons(
+          subtotal,
+          selectedAddons.map((a) => ({
+            price: centsToDollars(a.priceCents),
+            selected: true,
+          })),
+          addonTaxes
+        )
+      : null;
+  const displayTaxLines = breakdown ? breakdown.taxLines : taxLines;
 
   // Deposit state: owner-set deposit amount minus completed/recorded deposits.
   const depositTarget = quote.depositAmountCents ?? BigInt(0);
@@ -227,7 +243,18 @@ export default async function QuotePortalPage({
               <span className="text-sm text-ink-2">{L('quotes.portal.subtotal')}</span>
               <span className="text-sm font-semibold text-ink">${subtotal.toFixed(2)}</span>
             </div>
-            {taxLines.map((tx) => (
+            {breakdown &&
+              selectedAddons.map((a) => (
+                <div key={a.id} className="flex items-center justify-between">
+                  <span className="text-sm text-ink-2">
+                    {L('quotes.portal.includedAddons')} · {a.title}
+                  </span>
+                  <span className="text-sm font-semibold text-ink">
+                    +{formatCents(a.priceCents, quote.business.currency, moneyLocale)}
+                  </span>
+                </div>
+              ))}
+            {displayTaxLines.map((tx) => (
               <div key={tx.name} className="flex items-center justify-between">
                 <span className="text-sm text-ink-2">{tx.name} ({tx.rate}%)</span>
                 <span className="text-sm font-semibold text-ink">${tx.amount.toFixed(2)}</span>
@@ -235,7 +262,7 @@ export default async function QuotePortalPage({
             ))}
             <div className="flex items-center justify-between border-t border-line pt-2">
               <span className="text-sm text-ink-2">{L('quotes.portal.total')}</span>
-              <span className="text-2xl font-bold text-ink tracking-tight">{formatCents(quote.totalCents, quote.business.currency, moneyLocale)}</span>
+              <span className="text-2xl font-bold text-ink tracking-tight">{formatCents(breakdown ? approvedTotalCents : quote.totalCents, quote.business.currency, moneyLocale)}</span>
             </div>
           </div>
         </Card>
@@ -286,29 +313,6 @@ export default async function QuotePortalPage({
               <>
                 <CheckCircle2 size={32} className="mx-auto text-ok mb-2" />
                 <p className="text-sm font-semibold text-ink">{L('quotes.portal.approved')}</p>
-                {selectedAddons.length > 0 && (
-                  <div className="text-left mt-4 border-t border-smoke pt-4">
-                    <p className="text-xs font-bold text-ink mb-2">
-                      {L('quotes.portal.includedAddons')}
-                    </p>
-                    <ul className="space-y-1.5">
-                      {selectedAddons.map((a) => (
-                        <li key={a.id} className="flex items-center justify-between text-sm">
-                          <span className="text-graphite">{a.title}</span>
-                          <span className="font-semibold text-ink">
-                            +{formatCents(a.priceCents, quote.business.currency, moneyLocale)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="flex items-center justify-between border-t border-smoke mt-3 pt-3">
-                      <span className="text-sm font-bold text-ink">{L('quotes.portal.yourTotal')}</span>
-                      <span className="text-lg font-bold text-ink tracking-tight">
-                        {formatCents(approvedTotalCents, quote.business.currency, moneyLocale)}
-                      </span>
-                    </div>
-                  </div>
-                )}
                 <p className="text-xs text-ink-2 mt-3">{L('quotes.portal.approvedNote')}</p>
               </>
             ) : quote.status === 'DECLINED' ? (

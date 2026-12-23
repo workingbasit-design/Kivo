@@ -8,7 +8,9 @@ import { unsafeUnscoped } from '@/lib/tenant-guard';
 import { requireAuth } from '@/lib/auth';
 import { auditUserAction } from '@/lib/audit';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
-import { CA_PROVINCES, DEFAULT_CA_PROVINCE, isValidQstNumber } from '@/lib/tax';
+import { CA_PROVINCES, DEFAULT_CA_PROVINCE } from '@/lib/tax';
+import { businessSettingsSchema } from '@/lib/business-settings-schema';
+import { validatePhone } from '@/lib/phone';
 import {
   INVITABLE_ROLES,
   DEFAULT_INVITE_ROLE,
@@ -25,55 +27,6 @@ import { getLocale } from '@/lib/i18n/server';
 import { t, type Locale } from '@/lib/i18n';
 
 export type SettingsResult = { error?: string; ok?: boolean };
-
-const businessSettingsSchema = z.object({
-  name: z.string().trim().min(2, 'Business name is required').max(200),
-  phone: z.string().trim().max(25).optional().default(''),
-  address: z.string().trim().max(500).optional().default(''),
-  taxId: z
-    .string()
-    .trim()
-    .max(15, 'GST/HST number is 15 characters (e.g. 123456789RT0001)')
-    .refine((v) => v === '' || /^[0-9]{9}RT[0-9]{4}$/i.test(v), 'Enter a valid GST/HST number (e.g. 123456789RT0001)')
-    .optional()
-    .default(''),
-  // m1 (2026-11-11 DB audit): the QST number column existed and invoices
-  // already display it, but no UI ever wrote it. Revenu Québec format:
-  // 10 digits + TQ + 4 digits (e.g. 1234567890TQ0001).
-  qstNumber: z
-    .string()
-    .trim()
-    .max(16, 'QST number is 16 characters (e.g. 1234567890TQ0001)')
-    .refine((v) => v === '' || isValidQstNumber(v), 'Enter a valid QST number (e.g. 1234567890TQ0001)')
-    .optional()
-    .default(''),
-  interacEmail: z
-    .string()
-    .trim()
-    .max(255)
-    .refine((v) => v === '' || z.string().email().safeParse(v).success, 'Enter a valid email')
-    .optional()
-    .default(''),
-  timezone: z.string().trim().max(60).optional().default(''),
-  whatsappNumber: z
-    .string()
-    .trim()
-    .max(25, 'WhatsApp number is too long')
-    .refine(
-      (v) => v === '' || /^[+\d][\d\s\-()]*$/.test(v),
-      'Enter a valid WhatsApp number'
-    )
-    .optional()
-    .default(''),
-  directoryOptIn: z.coerce.boolean().default(true),
-  directoryHideAddress: z.coerce.boolean().default(true),
-  // M2: whether the CRA has registered this business to collect GST/HST.
-  // Invoices and quotes add tax lines only when this is true.
-  gstHstRegistered: z.coerce.boolean().default(false),
-  // taxRegion stores the Canadian province code ("ON").
-  // Stored in the existing taxRegion column - no schema change needed.
-  taxRegion: z.string().trim().max(10).optional().default(''),
-});
 
 const inviteMemberSchema = z.object({
   name: z.string().trim().min(2, 'Name is required').max(100),
@@ -122,6 +75,7 @@ function localizeSettingsIssue(locale: Locale, message: string | undefined): str
     'Enter a valid QST number (e.g. 1234567890TQ0001)':
       't10misc.settings.errorQstNumber',
     'Enter a valid email': 't10misc.settings.errorEmail',
+    'Enter a valid phone number': 't10misc.settings.errorPhone',
     'WhatsApp number is too long': 't10misc.settings.errorWhatsapp',
     'Enter a valid WhatsApp number': 't10misc.settings.errorWhatsapp',
   };
@@ -590,10 +544,7 @@ export async function completeBusinessSetup(opts: {
   if (hit) return hit;
 
   const whatsappNumber = (opts.whatsappNumber ?? '').trim();
-  if (
-    whatsappNumber !== '' &&
-    (whatsappNumber.length > 25 || !/^[+\d][\d\s\-()]*$/.test(whatsappNumber))
-  ) {
+  if (whatsappNumber.length > 25 || !validatePhone(whatsappNumber).ok) {
     return { error: 'Enter a valid WhatsApp number.' };
   }
 

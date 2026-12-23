@@ -17,7 +17,7 @@ export const LEAD_STATUSES = ["NEW", "CONTACTED", "CONVERTED", "DECLINED"] as co
 export const RECURRING_FREQUENCIES = ["WEEKLY", "BIWEEKLY", "MONTHLY"] as const;
 
 export const customerSchema = z.object({
-  name: z.string().trim().min(2, "Name is required").max(120),
+  name: z.string().trim().min(2, "Name is required").max(120, "Name is too long (max 120 characters)"),
   // Format is validated in the action via libphonenumber-js for the
   // business's region; Zod only guards shape/length here.
   phone: z.string().trim().max(25).optional().default(""),
@@ -50,7 +50,7 @@ export const jobSchema = z.object({
     .transform((n) => Number(n.toFixed(2))),
   status: z.enum(JOB_STATUSES).default("SCHEDULED"),
   notes: z.string().trim().max(2000).optional().default(""),
-  technician: z.string().trim().max(120).optional().default(""),
+  technician: z.string().trim().max(120, "Name is too long (max 120 characters)").optional().default(""),
   assignedToId: z.string().optional().nullable(),
 });
 
@@ -127,7 +127,7 @@ export const paymentSchema = z.object({
 });
 
 export const leadSchema = z.object({
-  name: z.string().trim().min(2, "Name is required").max(120),
+  name: z.string().trim().min(2, "Name is required").max(120, "Name is too long (max 120 characters)"),
   // Format is validated in the action via libphonenumber-js for the
   // business's region; Zod only guards shape/length here.
   phone: z.string().trim().max(25).optional().default(""),

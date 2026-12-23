@@ -142,6 +142,10 @@ const fragment = {
         saveExpiry: 'Save expiry',
         expirySaved: 'Expiry saved.',
       },
+      print: {
+        title: 'Print quote',
+        button: 'Print',
+      },
     },
   } as Dictionary,
   fr: {
@@ -275,6 +279,10 @@ const fragment = {
           'Ce devis a expiré. Demandez à votre professionnel un devis mis à jour.',
         saveExpiry: 'Enregistrer la validité',
         expirySaved: 'Validité enregistrée.',
+      },
+      print: {
+        title: 'Imprimer le devis',
+        button: 'Imprimer',
       },
     },
   } as Dictionary,

@@ -36,6 +36,7 @@ export interface ExplainerStrings {
   due: string;
   overdue: string;
   discount: string;
+  addons: string;
   statusUnpaid: string;
   statusPartial: string;
   statusPaid: string;
@@ -152,6 +153,8 @@ export function buildInvoiceExplainerLines(
 export interface QuoteExplainerInput {
   subtotal: string;
   discount: { label: string; amount: string } | null;
+  /** Selected add-ons (pre-tax), when any — explains the agreed total. */
+  addons?: { label: string; amount: string } | null;
   taxes: TaxLineInput[];
   total: string;
   status: string;
@@ -175,6 +178,15 @@ export function buildQuoteExplainerLines(
       text: fillTemplate(s.discount, {
         label: input.discount.label,
         amount: input.discount.amount,
+      }),
+    });
+  }
+  if (input.addons) {
+    lines.push({
+      label: input.addons.label,
+      text: fillTemplate(s.addons, {
+        label: input.addons.label,
+        amount: input.addons.amount,
       }),
     });
   }
@@ -225,6 +237,7 @@ export function buildExplainerStrings(
     "due",
     "overdue",
     "discount",
+    "addons",
     "statusUnpaid",
     "statusPartial",
     "statusPaid",

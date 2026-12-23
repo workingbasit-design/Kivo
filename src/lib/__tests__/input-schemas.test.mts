@@ -27,6 +27,22 @@ test('P4-U-023: customerSchema accepts valid, rejects bad', () => {
   assert.equal(trimmed.name, 'Alice');
 });
 
+test('customer/lead name over 120 chars gets a friendly message, not raw Zod', () => {
+  // 2026-12-23 tester: 212-char name showed Zod's default
+  // "String must contain at most 120 character(s)".
+  const long = 'A'.repeat(121);
+  for (const schema of [customerSchema, leadSchema]) {
+    const r = schema.safeParse({ name: long });
+    assert.equal(r.success, false);
+    if (!r.success) {
+      assert.equal(
+        r.error.issues[0]?.message,
+        'Name is too long (max 120 characters)'
+      );
+    }
+  }
+});
+
 test('P4-U-023: jobSchema accepts valid, rejects bad', () => {
   const ok = { title: 'Fix sink', customerId: 'c1', date: '2026-10-20', price: 150 };
   assert.ok(jobSchema.safeParse(ok).success);
