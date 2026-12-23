@@ -426,7 +426,7 @@ const fr: Dictionary = {
       invoiceCustomerMissing: '« {customer} » ne figure pas encore dans vos clients, ajoutez-le d’abord, puis confirmez la facture.',
       invoiceCustomerAmbiguous: 'Vous avez plus d’un client nommé « {customer} », je ne sais donc pas lequel facturer. Créez la facture depuis la page Factures où vous pouvez choisir le bon client.',
       invoiceDuplicate: 'Brouillon de facture {number} déjà créé ✓\n\n{title} - {customer} - {total}\n\nVous le trouverez sur la page Factures.',
-      invoiceCreated: 'Brouillon de facture créé ✓\n\n{number} - {title} - {customer} - {total}\n\nIl est enregistré comme brouillon sur la page Factures - rien n’a été envoyé au client.',
+      invoiceCreated: 'Brouillon de facture créé ✓\n\n{number} - {title} - {customer} - {total}\n\nIl est enregistré comme brouillon sur la page Factures. Rien n’a été envoyé au client.',
     },
     confirm: {
       alreadyConfirmed: 'Cette réservation était déjà confirmée, aucun doublon n’a été créé.\n\n',

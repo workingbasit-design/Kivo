@@ -426,7 +426,7 @@ const en: Dict = {
       invoiceCustomerMissing: '"{customer}" isn\'t in your customers yet, add them first, then confirm the invoice.',
       invoiceCustomerAmbiguous: 'You have more than one customer named "{customer}", so I don\'t know which one to bill. Create the invoice from the Invoices page where you can pick the exact customer.',
       invoiceDuplicate: 'Draft invoice {number} already created ✓\n\n{title} - {customer} - {total}\n\nYou\'ll find it on the Invoices page.',
-      invoiceCreated: 'Draft invoice created ✓\n\n{number} - {title} - {customer} - {total}\n\nIt\'s saved as a draft on the Invoices page - nothing has been sent to the customer.',
+      invoiceCreated: 'Draft invoice created ✓\n\n{number} - {title} - {customer} - {total}\n\nIt\'s saved as a draft on the Invoices page. Nothing has been sent to the customer.',
     },
     confirm: {
       alreadyConfirmed: 'This booking was already confirmed, no duplicate job was created.\n\n',
