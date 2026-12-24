@@ -12,6 +12,7 @@ import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
 import { emitWebhookEvent } from '@/lib/webhooks';
 import { jobSchema } from '@/lib/validations';
 import { centsToDollars, dollarsToCents } from '@/lib/money';
+import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 
 const createSchema = jobSchema.pick({
   title: true,
@@ -112,6 +113,7 @@ export async function POST(req: Request) {
     },
     select,
   });
+  await attachAutoChecklistsBestEffort(prisma, auth.key.businessId, created.id, 'apiV1CreateJob');
   emitWebhookEvent(auth.key.businessId, 'job.created', {
     id: created.id,
     title: created.title,

@@ -1134,6 +1134,7 @@ model ChecklistTemplate {
   priceCents BigInt? // cents (M8 cutover); null = not set
   durationMin Int? // optional default duration (minutes) when used as a job template
   notes       String? // optional default job notes when used as a job template
+  autoAttachJobs Boolean               @default(false) // copy items onto every new job when true
   items       ChecklistTemplateItem[]
   createdAt   DateTime                @default(now())
 }
@@ -1152,6 +1153,11 @@ model JobChecklistItem {
   id        String   @id @default(cuid())
   jobId     String
   job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  // Provenance: the checklist template these items were copied from, when
+  // known. Plain id with no relation on purpose: deleting a template must
+  // never delete checklists already on jobs. Auto-attach uses it to avoid
+  // applying the same template twice to one job.
+  sourceTemplateId String?
   label     String
   done      Boolean  @default(false)
   sortOrder Int      @default(0)

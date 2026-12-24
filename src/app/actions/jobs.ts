@@ -15,6 +15,7 @@ import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { normalizeJobTime, parseDateInputInTimezone } from '@/lib/utils';
 import { dollarsToCents } from '@/lib/money';
 import { setJobFieldValue } from '@/app/actions/custom-fields';
+import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 
 export type JobActionResult = { error?: string; ok?: boolean; queued?: boolean; startedAt?: string };
 
@@ -218,6 +219,7 @@ export async function createJob(
       await prisma.jobChecklistItem.createMany({
         data: template.items.map((item, i) => ({
           jobId: job.id,
+          sourceTemplateId: template.id,
           label: item.label,
           done: false,
           sortOrder: i,
@@ -225,6 +227,12 @@ export async function createJob(
       });
     }
   }
+
+  // Auto-attach checklists: templates flagged "add to every new job".
+  // Best-effort (the job is already saved) and deduped against the
+  // explicit template bundle above, so a template picked through
+  // "Use as job" is never copied twice.
+  await attachAutoChecklistsBestEffort(prisma, businessId, job.id, 'createJob');
 
   revalidateJobPaths(job.id);
   // Outgoing webhook: job created. Best-effort - never fails creation.

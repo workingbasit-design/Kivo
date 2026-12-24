@@ -20,6 +20,7 @@ import { computeQuoteTotals } from '@/lib/quote-totals';
 import { nextDocumentNumber } from '@/lib/numbering';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { getLocale } from '@/lib/i18n/server';
+import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 import { t } from '@/lib/i18n';
 
 export const maxDuration = 30;
@@ -1159,6 +1160,10 @@ async function runConfirm(
     select: { id: true },
   });
   if (recent) {
+    // Idempotent replay: auto-attach is deduped by source template, so
+    // re-running it heals a first attempt that saved the job but failed
+    // the attach, and is a no-op otherwise.
+    await attachAutoChecklistsBestEffort(prisma, businessId, recent.id, 'copilotConfirmReplay');
     return {
       ok: true,
       jobId: recent.id,
@@ -1181,6 +1186,8 @@ async function runConfirm(
       notes: 'Created via EveryJob Copilot',
     },
   });
+
+  await attachAutoChecklistsBestEffort(prisma, businessId, job.id, 'copilotConfirm');
 
   return {
     ok: true,

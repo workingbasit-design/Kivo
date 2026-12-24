@@ -21,6 +21,7 @@ import {
 } from '@/lib/reminders';
 import { botCheckFailed } from '@/lib/bot-check';
 import { bookingCustomerUpdate } from '@/lib/booking-customer';
+import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 
 /**
  * Public booking availability for a booking page.
@@ -378,6 +379,12 @@ async function runBookingWithTime(
     },
     select: { id: true },
   });
+  // Auto-attach checklists flagged "add to every new job". The helper
+  // scopes its template and job queries by businessId explicitly, so it
+  // is safe on this unscoped public-booking client, and best-effort so
+  // a checklist failure never loses the customer's booking.
+  await attachAutoChecklistsBestEffort(db, businessId, bookingJob.id, 'publicBooking');
+
   createdBooking = {
     id: bookingJob.id,
     title: service ? service.name : 'Booking request',

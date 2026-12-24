@@ -128,6 +128,9 @@ const fragment = {
         deleteTitle: 'Delete this template?',
         deleteMessage:
           'The template and its items will be permanently removed. Checklists already applied to jobs are not affected.',
+        autoAttach: 'Add to every new job',
+        autoAttachHint:
+          'Items from this template are copied onto each new job automatically.',
         empty: 'No templates yet.',
         emptyHint: 'Create your first template to reuse the same checklist across jobs.',
         items: 'items',
@@ -276,6 +279,9 @@ const fragment = {
         deleteTitle: 'Supprimer ce modèle?',
         deleteMessage:
           'Le modèle et ses éléments seront supprimés définitivement. Les listes déjà appliquées aux travaux ne sont pas touchées.',
+        autoAttach: 'Ajouter à chaque nouveau travail',
+        autoAttachHint:
+          'Les éléments de ce modèle sont copiés automatiquement sur chaque nouveau travail.',
         empty: 'Aucun modèle pour le moment.',
         emptyHint: 'Créez votre premier modèle pour réutiliser la même liste sur plusieurs travaux.',
         items: 'éléments',

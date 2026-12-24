@@ -8,6 +8,7 @@ import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { dollarsToCents } from '@/lib/money';
+import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 
 const offlineJobSchema = z.object({
   title: jobSchema.shape.title,
@@ -112,6 +113,9 @@ export async function POST(req: NextRequest) {
     select: { id: true },
   });
   if (recent) {
+    // Idempotent replay: deduped auto-attach heals a first sync that
+    // saved the job but failed the attach, and is a no-op otherwise.
+    await attachAutoChecklistsBestEffort(prisma, businessId, recent.id, 'offlineJobReplay');
     return NextResponse.json({ ok: true, jobId: recent.id, deduped: true });
   }
 
@@ -129,6 +133,8 @@ export async function POST(req: NextRequest) {
       technician: p.technician || null,
     },
   });
+
+  await attachAutoChecklistsBestEffort(prisma, businessId, job.id, 'offlineJob');
 
   return NextResponse.json({ ok: true, jobId: job.id });
 }

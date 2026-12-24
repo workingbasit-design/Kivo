@@ -44,6 +44,7 @@ export default async function ChecklistTemplatesPage() {
           price: tpl.priceCents == null ? null : centsToDollars(tpl.priceCents),
           durationMin: tpl.durationMin,
           notes: tpl.notes,
+          autoAttachJobs: tpl.autoAttachJobs,
         }))}
       />
     </div>

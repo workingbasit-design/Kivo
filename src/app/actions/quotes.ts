@@ -38,6 +38,7 @@ import {
   resolveShareToken,
 } from '@/lib/share';
 import { convertedJobDetails, convertedJobNotesPrefix } from '@/lib/quotes';
+import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 import { sendPlatformEmail } from '@/lib/messaging/platform-email';
 import { quoteEmail } from '@/lib/messaging/email-templates';
 import { appBaseUrl } from '@/lib/app-url';
@@ -932,6 +933,10 @@ export async function convertQuoteToJob(
       businessId,
     },
   });
+
+  // Auto-attach checklists flagged "add to every new job" (best-effort:
+  // the converted job is already saved).
+  await attachAutoChecklistsBestEffort(prisma, businessId, job.id, 'convertQuoteToJob');
 
   revalidatePath('/jobs');
   revalidatePath('/schedule');

@@ -7,6 +7,7 @@ import {
   createChecklistTemplate,
   updateChecklistTemplate,
   deleteChecklistTemplate,
+  setChecklistTemplateAutoAttach,
   type JobOpsActionResult,
 } from '@/app/actions/jobops';
 import { Card } from '@/components/kit';
@@ -22,6 +23,7 @@ export interface TemplateData {
   price: number | null;
   durationMin: number | null;
   notes: string | null;
+  autoAttachJobs: boolean;
 }
 
 /** Checklist-template CRUD for /settings/checklists. */
@@ -98,7 +100,24 @@ function TemplateRow({
   const [isPending, startTransition] = useTransition();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Local override so the switch flips instantly; the server value from
+  // props wins again once revalidation lands (override cleared on error).
+  const [autoAttachOverride, setAutoAttachOverride] = useState<boolean | null>(null);
+  const autoAttach = autoAttachOverride ?? template.autoAttachJobs;
   const bundle = (key: string) => t(locale, `t10misc.templates.${key}`);
+
+  const runToggleAutoAttach = () => {
+    const next = !autoAttach;
+    setAutoAttachOverride(next);
+    setError(null);
+    startTransition(async () => {
+      const res = await setChecklistTemplateAutoAttach(template.id, next);
+      if (res?.error) {
+        setAutoAttachOverride(null);
+        setError(res.error);
+      }
+    });
+  };
 
   const runDelete = () => {
     setConfirming(false);
@@ -153,6 +172,33 @@ function TemplateRow({
           >
             <Briefcase size={11} /> {bundle('useAsJob')}
           </Link>
+          <div className="mt-1">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoAttach}
+              aria-label={`${t(locale, 'jobops.templates.autoAttach')}: ${template.name}`}
+              disabled={editing || isPending}
+              onClick={runToggleAutoAttach}
+              className="inline-flex items-center gap-2 min-h-[44px] rounded-full pr-2 disabled:opacity-60"
+            >
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
+                  autoAttach ? 'bg-ok' : 'bg-line'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-surface shadow transition-transform ${
+                    autoAttach ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+              <span className={`text-[11px] font-bold ${autoAttach ? 'text-ok' : 'text-ink-2'}`}>
+                {t(locale, 'jobops.templates.autoAttach')}
+              </span>
+            </button>
+          </div>
           {error && <p className="text-[11px] text-danger mt-2 font-medium">{error}</p>}
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -205,6 +251,9 @@ function TemplateEditor({
     {}
   );
   const formRef = useRef<HTMLFormElement>(null);
+  // Controlled so a failed save (which resets uncontrolled fields) does
+  // not silently flip the toggle back.
+  const [autoAttach, setAutoAttach] = useState(template?.autoAttachJobs ?? false);
   const bundle = (key: string) => t(locale, `t10misc.templates.${key}`);
 
   useEffect(() => {
@@ -287,6 +336,23 @@ function TemplateEditor({
           />
           <p className="text-[11px] text-ink-2 mt-1">{t(locale, 'jobops.templates.itemsHint')}</p>
         </div>
+        <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+          <input
+            type="checkbox"
+            name="autoAttachJobs"
+            checked={autoAttach}
+            onChange={(e) => setAutoAttach(e.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-ink"
+          />
+          <span>
+            <span className="block text-xs font-bold text-ink">
+              {t(locale, 'jobops.templates.autoAttach')}
+            </span>
+            <span className="block text-[11px] text-ink-2 mt-0.5">
+              {t(locale, 'jobops.templates.autoAttachHint')}
+            </span>
+          </span>
+        </label>
         {state?.error && (
           <div className="flex items-start gap-2 bg-danger-bg border border-danger/30 text-danger text-xs font-medium rounded-xl px-3 py-2.5">
             <AlertCircle size={14} className="mt-0.5 shrink-0" />

@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { LIST_MAX_SIZE } from '@/lib/list-page';
 import { RECURRING_FREQUENCIES } from '@/lib/validations';
 import { toISODateInTimezone, defaultTimezoneForRegion } from '@/lib/utils';
+import { attachAutoChecklists } from '@/lib/checklist-auto-attach';
 
 export type RecurringFrequency = (typeof RECURRING_FREQUENCIES)[number];
 
@@ -180,7 +181,7 @@ async function generateDueJobsInner(
       });
 
       if (!exists) {
-        await tx.job.create({
+        const createdJob = await tx.job.create({
           data: {
             title: fresh.title,
             date: new Date(fresh.nextRun),
@@ -193,7 +194,12 @@ async function generateDueJobsInner(
             businessId,
             recurringJobId: fresh.id,
           },
+          select: { id: true },
         });
+        // Auto-attach checklists inside the same transaction: if this
+        // fails, the occurrence and the nextRun advance roll back
+        // together and the next generation retries the whole thing.
+        await attachAutoChecklists(tx, businessId, createdJob.id);
       }
 
       // Always advance - even when a job already existed - so a second run

@@ -94,6 +94,7 @@ export async function createChecklistTemplate(
     data: {
       businessId,
       name,
+      autoAttachJobs: formData.get('autoAttachJobs') === 'on',
       priceCents: fields.price != null ? dollarsToCents(fields.price) : null,
       durationMin: fields.durationMin,
       notes: fields.notes,
@@ -129,6 +130,7 @@ export async function updateChecklistTemplate(
       where: { id, businessId },
       data: {
         name,
+        autoAttachJobs: formData.get('autoAttachJobs') === 'on',
         priceCents: fields.price != null ? dollarsToCents(fields.price) : null,
         durationMin: fields.durationMin,
         notes: fields.notes,
@@ -136,6 +138,29 @@ export async function updateChecklistTemplate(
       },
     }),
   ]);
+  revalidatePath('/settings/checklists');
+  return { ok: true };
+}
+
+/**
+ * Flip a template's "add to every new job" flag from the settings list.
+ * Tenant-scoped: another business's template id is simply not found.
+ */
+export async function setChecklistTemplateAutoAttach(
+  templateId: string,
+  autoAttachJobs: boolean
+): Promise<JobOpsActionResult> {
+  const { businessId, user } = await requireAuth();
+  const limited = await checkLimit(user.id);
+  if (limited) return limited;
+
+  const template = await getOwnedTemplate(businessId, templateId);
+  if (!template) return err('notFound');
+
+  await prisma.checklistTemplate.update({
+    where: { id: templateId, businessId },
+    data: { autoAttachJobs },
+  });
   revalidatePath('/settings/checklists');
   return { ok: true };
 }
@@ -185,6 +210,7 @@ export async function applyChecklistTemplate(
   await prisma.jobChecklistItem.createMany({
     data: template.items.map((item, i) => ({
       jobId,
+      sourceTemplateId: template.id,
       label: item.label,
       done: false,
       sortOrder: base + i,
