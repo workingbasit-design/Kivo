@@ -50,6 +50,7 @@ export const PUBLIC_PREFIXES = [
   '/track/',
   '/rev/',
   '/reset-password/',
+  '/customer/reset-password/',
   '/a/',
   '/api/agent/',
   '/help/',
@@ -60,6 +61,10 @@ export const PUBLIC_EXACT_EXTRA = [
   '/directory/request',
   '/customer/login',
   '/customer/signup',
+  // Customer twin of /forgot-password (found 2026-12-24 deep test): without
+  // this, logged-out customers bounce to /customer/login and the customer
+  // password-reset flow is unreachable, same class as the 2026-09-28 bug.
+  '/customer/forgot-password',
 ];
 
 /**

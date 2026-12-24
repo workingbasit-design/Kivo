@@ -25,6 +25,11 @@ test('public paths: password recovery is reachable without a session', () => {
   assert.equal(isPublicPath('/forgot-password'), true);
   assert.equal(isPublicPath('/reset-password/abc123token'), true);
   assert.equal(isPublicPath('/reset-password/'), true);
+  // Customer twin (2026-12-24 deep test): customer forgot/reset bounced
+  // logged-out customers to /customer/login, loop from the login link.
+  assert.equal(isPublicPath('/customer/forgot-password'), true);
+  assert.equal(isPublicPath('/customer/reset-password/abc123token'), true);
+  assert.equal(isPublicPath('/customer/messages'), false);
 });
 
 test('public paths: legal pages are reachable without a session', () => {

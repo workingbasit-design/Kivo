@@ -3109,6 +3109,22 @@
     {
       "type": "action",
       "file": "jobops.ts",
+      "function": "setChecklistTemplateAutoAttach",
+      "auth": "session",
+      "hint": "",
+      "expected": {
+        "anonymous": "deny",
+        "consumer": "deny",
+        "ownerA": "allow",
+        "adminA": "allow",
+        "dispatcherA": "allow",
+        "technicianA": "allow",
+        "ownerB": "deny"
+      }
+    },
+    {
+      "type": "action",
+      "file": "jobops.ts",
       "function": "toggleChecklistItem",
       "auth": "session",
       "hint": "",
