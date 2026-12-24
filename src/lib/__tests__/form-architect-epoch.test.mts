@@ -294,3 +294,55 @@ test('F1 residual: every epoch-keyed select is a kit Select (class-wide fix)', (
     assert.doesNotMatch(src, /^\s*<select[\s>]/m, `${rel} has no raw <select> bypassing the kit`);
   }
 });
+
+/**
+ * Architect batch 2026-12-24 (legA section 4B smalls): F13 consent
+ * locale silently cleared on second save, F16 team invite role
+ * silently downgraded on error resubmit, F10 residual receipt filename
+ * outliving the cleared file input, F26 residual forgot-password
+ * email wiped on error. Same patterns as F1-F10 above.
+ */
+
+test('F13 CustomerConsentCard: consent checkbox epoch-keyed, locale select controlled', () => {
+  const src = read('components/CustomerConsentCard.tsx');
+  assertEpochControlled(src, 'name="consent"', 'consentEpoch', 'checked');
+  assertControlled(src, 'name="preferredLocale"');
+  assertBumpAfterAwait(
+    src,
+    'await setCustomerConsentAction(prev, formData)',
+    'setConsentEpoch'
+  );
+});
+
+test('F16 TeamClient invite: name/email controlled, role controlled kit Select, password wipes', () => {
+  const src = read('components/TeamClient.tsx');
+  assertControlled(src, 'name="name"');
+  assertControlled(src, 'name="email"');
+  assertControlled(src, 'name="role"');
+  assert.doesNotMatch(src, /defaultValue="TECHNICIAN"/);
+  // Password stays uncontrolled so an error return still clears it.
+  const password = jsxBlock(src, 'name="password"');
+  assert.doesNotMatch(password, /value=\{|defaultValue/);
+});
+
+test('F10 residual ExpenseForm: receipt name cleared when the reset drops the file', () => {
+  const src = read('components/ExpenseForm.tsx');
+  // In the action wrapper, after the action returns: any non-ok return
+  // and any edit-mode return clear the displayed receipt filename, so
+  // it can never claim an attachment the cleared file input will not
+  // send. Create-mode success clears it with the rapid-entry reset.
+  assert.match(src, /if \(!result\.ok \|\| isEdit\) setReceiptName\(null\);/);
+  const wrapperAt = src.indexOf('await createExpense(fd)');
+  const clearAt = src.indexOf('if (!result.ok || isEdit) setReceiptName(null);');
+  assert.ok(wrapperAt !== -1 && clearAt > wrapperAt, 'clear runs after the action returns');
+});
+
+test('F26 residual business forgot-password: email controlled', () => {
+  const src = read('app/(auth)/forgot-password/page.tsx');
+  assertControlled(src, 'name="email"');
+});
+
+test('F26 residual customer forgot-password: email controlled', () => {
+  const src = read('app/customer/forgot-password/form.tsx');
+  assertControlled(src, 'name="email"');
+});

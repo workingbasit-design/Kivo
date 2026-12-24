@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * In-memory stand-in for the modules the auth rate-limit tests touch.
  * The REAL @/lib/rate-limit-durable is used (that's what's under test);
@@ -88,6 +89,8 @@ export function __customerSessionCount(customerId) {
   return n;
 }
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   // $transaction: array form awaits the (already-created) operation promises
   // in order; callback form runs against this stub client.
   $transaction: async (ops) => {

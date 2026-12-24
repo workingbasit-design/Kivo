@@ -49,7 +49,12 @@ import {
   type InvoiceDraft,
   type JobDraft,
 } from './parse';
-import { findCustomerNameCandidates, exactNameMatch, bestSimilarCandidate } from './match-customer';
+import {
+  findCustomerNameCandidates,
+  findExactSubstringCustomerMatches,
+  exactNameMatch,
+  bestSimilarCandidate,
+} from './match-customer';
 
 // Re-export the pure parsing API (and shared types) for route handlers,
 // widgets and tests.
@@ -336,6 +341,28 @@ function isGreeting(raw: string): boolean {
   ]);
 }
 
+/**
+ * Exact stored-name resolution for draft paths (2026-12-24 deep test
+ * F1): the token parser drops date/province tokens, so a customer named
+ * "QATEST Cust QC Dec24" parsed as "Qatest Cust Qc" and only earned a
+ * clarification. A full stored name appearing verbatim in the message
+ * (case-insensitive, longest match) wins over token parsing. Returns
+ * the single resolved name, the distinct longest names when the
+ * message is genuinely ambiguous, or null to fall back to parsing.
+ * Duplicate rows sharing one name resolve to that name and let the
+ * caller's existing duplicate handling clarify.
+ */
+async function resolveExactSubstringName(
+  businessId: string,
+  message: string
+): Promise<{ name: string } | { ambiguous: string[] } | null> {
+  const matches = await findExactSubstringCustomerMatches(prisma, businessId, message);
+  if (matches.length === 0) return null;
+  const distinct = [...new Map(matches.map((m) => [m.name.trim().toLowerCase(), m.name])).values()];
+  if (distinct.length > 1) return { ambiguous: distinct };
+  return { name: distinct[0] };
+}
+
 // ---------------------------------------------------------------------------
 // Main entry
 // ---------------------------------------------------------------------------
@@ -544,8 +571,27 @@ export async function runCopilot(
 
     case 'draft_quote': {
       const serviceTitle = extractServiceTitle(message);
+      // F1: an exact stored name in the message beats token parsing,
+      // which drops date/province tokens from the name.
+      const substringName = opts.customerNameOverride
+        ? null
+        : await resolveExactSubstringName(businessId, message);
+      if (substringName && 'ambiguous' in substringName) {
+        return {
+          intent,
+          reply: pick(
+            lang,
+            `Your message names more than one customer (${substringName.ambiguous.join(', ')}), so I don’t know who the quote is for. Ask again naming just one customer. Nothing has been created.`,
+            `Votre message nomme plus d’un client (${substringName.ambiguous.join(', ')}), je ne sais donc pas pour qui est le devis. Redemandez en nommant un seul client. Rien n’a été créé.`
+          ),
+        };
+      }
       const customerName =
-        opts.customerNameOverride ?? extractCustomerName(message) ?? followUpName ?? '';
+        opts.customerNameOverride ??
+        substringName?.name ??
+        extractCustomerName(message) ??
+        followUpName ??
+        '';
       const saidPrice = extractMoney(message);
 
       if (!serviceTitle && !customerName && saidPrice === null) {
@@ -685,8 +731,28 @@ export async function runCopilot(
       // Confirmation (API route) creates a DRAFT invoice only; nothing is
       // sent to the customer.
       const serviceTitle = extractServiceTitle(message);
+      // F1: an exact stored name in the message beats token parsing,
+      // which drops date/province tokens from the name. Two distinct
+      // longest names in one message clarify instead of guessing.
+      const substringName = opts.customerNameOverride
+        ? null
+        : await resolveExactSubstringName(businessId, message);
+      if (substringName && 'ambiguous' in substringName) {
+        return {
+          intent,
+          reply: pick(
+            lang,
+            `Your message names more than one customer (${substringName.ambiguous.join(', ')}), so I don’t know which one to bill. Ask again naming just one customer. Nothing has been created.`,
+            `Votre message nomme plus d’un client (${substringName.ambiguous.join(', ')}), je ne sais donc pas lequel facturer. Redemandez en nommant un seul client. Rien n’a été créé.`
+          ),
+        };
+      }
       const customerName =
-        opts.customerNameOverride ?? extractCustomerName(message) ?? followUpName ?? '';
+        opts.customerNameOverride ??
+        substringName?.name ??
+        extractCustomerName(message) ??
+        followUpName ??
+        '';
       const price = extractMoney(message);
 
       if (!customerName) {

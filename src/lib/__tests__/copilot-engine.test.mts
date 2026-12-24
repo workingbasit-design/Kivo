@@ -616,3 +616,81 @@ test('engine: draft_invoice with duplicate exact names clarifies, no preview', a
   assert.match(res.reply, /2 customers named "Sarah"/i);
   assert.match(res.reply, /Nothing has been created/i);
 });
+
+// --- 2026-12-24 deep test F1: name parser dropped date/province tokens ---
+// "draft an invoice for QATEST Cust QC Dec24" parsed "Qatest Cust Qc"
+// and clarified instead of resolving the exact stored customer. The
+// exact stored name in the message now wins over token parsing.
+
+test('engine: draft_invoice resolves exact name with trailing date token', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-qc', name: 'QATEST Cust QC Dec24' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Draft an invoice for QATEST Cust QC Dec24 for $200 furnace tune-up',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write before confirmation');
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.previewKind, 'invoice');
+  assert.equal(res.preview?.customerName, 'QATEST Cust QC Dec24');
+  assert.equal(res.preview?.price, 200);
+  assert.doesNotMatch(res.reply, /Did you mean/);
+});
+
+test('engine: draft_quote resolves exact name with trailing date token', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-qc', name: 'QATEST Cust QC Dec24' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Create a quote for QATEST Cust QC Dec24 for furnace tune-up $150',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write');
+  assert.equal(res.intent, 'draft_quote');
+  assert.equal(res.preview?.customerName, 'QATEST Cust QC Dec24');
+  assert.match(res.reply, /QATEST Cust QC Dec24 is already in your customers/);
+  assert.doesNotMatch(res.reply, /Did you mean/);
+});
+
+test('engine: draft_invoice naming two customers clarifies, no preview', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [
+    { id: 'cust-1', name: 'Sarah Tremblay' },
+    { id: 'cust-2', name: 'Marie Tremblay' },
+  ]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Draft an invoice for Sarah Tremblay and Marie Tremblay for $200 furnace tune-up',
+    []
+  );
+  assert.equal(writeCalls.length, 0);
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.preview, undefined, 'ambiguous customers must not preview');
+  assert.match(res.reply, /more than one customer/i);
+  assert.match(res.reply, /Nothing has been created/i);
+});
+
+test('engine: draft_invoice FR resolves exact name with trailing date token', async () => {
+  resetWriteCalls();
+  clearFixtures();
+  setFixture('customer', 'findMany', [{ id: 'cust-qc', name: 'QATEST Cust QC Dec24' }]);
+  const res = await runCopilot(
+    'biz-test',
+    'user-test',
+    'Prépare une facture pour QATEST Cust QC Dec24, 250 $ pour la fournaise',
+    []
+  );
+  assert.equal(writeCalls.length, 0, 'copilot must never write before confirmation');
+  assert.equal(res.intent, 'draft_invoice');
+  assert.equal(res.previewKind, 'invoice');
+  assert.equal(res.preview?.customerName, 'QATEST Cust QC Dec24');
+  assert.equal(res.preview?.price, 250);
+  assert.match(res.reply, /brouillon de facture - confirmez-vous/i);
+});

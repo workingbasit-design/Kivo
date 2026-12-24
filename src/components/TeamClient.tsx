@@ -28,6 +28,15 @@ export type TeamMember = {
 function InviteForm() {
   const { t } = useResolvedT();
   const [show, setShow] = React.useState(false);
+  // Architect F16 (2026-12-24): name/email were bare and the role
+  // select uncontrolled (defaultValue TECHNICIAN), so an invite error
+  // wiped the typing and silently downgraded an ADMIN/DISPATCHER pick
+  // on resubmit. Name/email/role are controlled now (the controlled
+  // kit Select re-syncs itself after the form reset); the password
+  // stays uncontrolled so it still wipes on error.
+  const [inviteName, setInviteName] = React.useState('');
+  const [inviteEmail, setInviteEmail] = React.useState('');
+  const [inviteRole, setInviteRole] = React.useState('TECHNICIAN');
   // Handle the result in the submission handler (user-initiated) instead of
   // syncing via an effect.
   const [state, formAction, isPending] = useActionState<SettingsResult, FormData>(
@@ -35,6 +44,9 @@ function InviteForm() {
       const result = await inviteTeamMember(prev, formData);
       if (result?.ok) {
         toast.success(t('t10misc.team.added'));
+        setInviteName('');
+        setInviteEmail('');
+        setInviteRole('TECHNICIAN');
         setShow(false);
       } else if (result?.error) {
         toast.error(result.error);
@@ -62,6 +74,8 @@ function InviteForm() {
                 required
                 maxLength={100}
                 placeholder={t('t10misc.team.namePlaceholder')}
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
               />
               <Input
                 label={t('t10misc.team.emailLabel')}
@@ -71,6 +85,8 @@ function InviteForm() {
                 maxLength={255}
                 placeholder={t('t10misc.team.emailPlaceholder')}
                 autoComplete="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
               />
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
@@ -85,7 +101,8 @@ function InviteForm() {
               <Select
                 label={t('t10misc.team.roleLabel')}
                 name="role"
-                defaultValue="TECHNICIAN"
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
                 options={[
                   { value: 'TECHNICIAN', label: t('t10misc.team.roleTechnician') },
                   { value: 'DISPATCHER', label: t('t10misc.team.roleDispatcher') },

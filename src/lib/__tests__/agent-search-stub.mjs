@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * In-memory stand-in for the modules
  * src/app/api/agent/v1/search/route.ts touches, for the GET
@@ -176,6 +177,8 @@ function projectBusiness(b, select) {
 }
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   business: {
     findMany: async (args) => {
       calls.businessFindMany.push(args);

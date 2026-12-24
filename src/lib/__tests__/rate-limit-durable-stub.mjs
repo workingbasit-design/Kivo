@@ -1,10 +1,15 @@
 /**
  * In-memory stand-in for @/lib/prisma for the durable rate-limiter tests.
- * Map-backed RateLimit table with the same semantics the real limiter
- * relies on: updateMany only touches unexpired rows, upsert resets the
- * bucket, findUnique returns the row. Exposes the store so tests can
- * prove the count lives in the "DB", not in the limiter module.
+ * Map-backed RateLimit table. Since the 2026-12-24 S4 fix the limiter
+ * runs ONE atomic INSERT ... ON CONFLICT DO UPDATE via $queryRaw, so
+ * the stub emulates that statement synchronously (see
+ * rate-limit-raw-stub.mjs): concurrent callers serialize exactly like
+ * Postgres row locking. The rateLimit delegate stays for
+ * pruneRateLimits. Exposes the store so tests can prove the count
+ * lives in the "DB", not in the limiter module.
  */
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
+
 export const rateLimitStore = new Map();
 
 let shouldThrow = false;
@@ -13,26 +18,18 @@ export function setRateLimitShouldThrow(v) {
 }
 
 export const prisma = {
+  $queryRaw: rateLimitQueryRaw(rateLimitStore, () => shouldThrow),
   rateLimit: {
-    updateMany: async ({ where, data }) => {
+    deleteMany: async ({ where }) => {
       if (shouldThrow) throw new Error('stub DB down');
-      const row = rateLimitStore.get(where?.key);
-      if (row && row.resetAt > where?.resetAt?.gt) {
-        row.count += data?.count?.increment ?? 1;
-        return { count: 1 };
+      let count = 0;
+      for (const [key, row] of rateLimitStore) {
+        if (row.resetAt < where?.resetAt?.lt) {
+          rateLimitStore.delete(key);
+          count++;
+        }
       }
-      return { count: 0 };
-    },
-    upsert: async ({ where, create, update }) => {
-      if (shouldThrow) throw new Error('stub DB down');
-      const row = { key: where.key, count: 1, resetAt: (create ?? update).resetAt };
-      rateLimitStore.set(where.key, row);
-      return row;
-    },
-    findUnique: async ({ where }) => {
-      if (shouldThrow) throw new Error('stub DB down');
-      const row = rateLimitStore.get(where?.key);
-      return row ? { count: row.count, resetAt: row.resetAt } : null;
+      return { count };
     },
   },
 };

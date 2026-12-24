@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * Stub for concierge action tests.
  *
@@ -91,6 +92,8 @@ const txApi = { business, conciergeSend, quoteRequest, lead };
 const rateLimitRows = new Map();
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   rateLimit: {
     updateMany: async ({ where, data }) => {
       const row = rateLimitRows.get(where?.key);

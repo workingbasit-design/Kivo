@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * Test-only in-memory stand-in for the prisma bits
  * src/lib/customer-agent-keys.ts touches: the customerAgentKey model only.
@@ -32,6 +33,8 @@ function publicRow(row) {
 }
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   // In-memory RateLimit table for the durable limiter (P1.0 S4 P2):
   // mirrors the auth-stub delegate; updateMany only touches unexpired rows.
   rateLimit: {

@@ -248,3 +248,26 @@ test('route: invoice confirm without an amount is rejected', async () => {
   assert.match(body.error, /Add an amount/);
   assert.equal(writeCalls.filter((w) => w.model.startsWith('invoice')).length, 0);
 });
+
+// 2026-12-24 architect: client idempotency keys were not tenant-scoped
+// (bare `cli:${clientKey}` at all four confirm sites), so a second
+// business or confirm type replaying the same key got the first
+// confirm's reply. Every site must build its key through
+// clientConfirmKey(businessId, type, clientKey).
+test('route source: client idempotency keys are business and type scoped', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const src = readFileSync(
+    fileURLToPath(new URL('../../app/api/copilot/route.ts', import.meta.url)),
+    'utf8'
+  );
+  assert.match(src, /return `cli:\$\{businessId\}:\$\{type\}:\$\{clientKey\.trim\(\)\}`;/);
+  for (const type of ['job', 'customer', 'quote', 'invoice']) {
+    assert.match(
+      src,
+      new RegExp(`clientConfirmKey\\(businessId, '${type}', clientKey\\)`),
+      `${type} confirm key is scoped`
+    );
+  }
+  assert.doesNotMatch(src, /\? `cli:\$\{clientKey\.trim\(\)\}`/);
+});

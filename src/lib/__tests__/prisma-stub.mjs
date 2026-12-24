@@ -3,6 +3,8 @@
  * an empty business), and every write is recorded so tests can assert the
  * copilot NEVER writes.
  */
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
+
 export const writeCalls = [];
 
 /** Reads are recorded (never executed) so tests can assert query clauses. */
@@ -104,8 +106,22 @@ export const prisma = new Proxy(
         return async (fn) => fn(prisma);
       }
       if (model === '$queryRaw') {
-        // nextDocumentNumber's counter read (quote confirm path, 2026-11-14).
-        return async () => [{ nextNumber: 7, prefix: 'Q-', padding: 4 }];
+        // Two raw statements reach this stub: the atomic RateLimit
+        // upsert (2026-12-24 S4, synchronous emulation over
+        // rateLimitRows) and nextDocumentNumber's counter read
+        // (quote confirm path, 2026-11-14).
+        const rateLimitRaw = rateLimitQueryRaw(rateLimitRows);
+        return (strings, ...values) => {
+          const sql = Array.isArray(strings) ? strings.join('?') : String(strings);
+          if (sql.includes('"RateLimit"')) return rateLimitRaw(strings, ...values);
+          if (sql.includes('"Customer"')) {
+            // Exact-name substring lookup (2026-12-24 F1): hand back the
+            // customer fixture rows; the engine's JS boundary and
+            // longest-match filter makes the final call, as in prod.
+            return Promise.resolve(fixtures.get('customer.findMany') ?? []);
+          }
+          return Promise.resolve([{ nextNumber: 7, prefix: 'Q-', padding: 4 }]);
+        };
       }
       if (model === '$executeRaw') {
         // nextDocumentNumber's counter insert/bump (quote confirm path).

@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * In-memory stub for the job-start-time test: a fake prisma client, auth,
  * rate limit, logger, and Next.js cache/navigation helpers, plus a capture
@@ -35,6 +36,8 @@ const jobModel = {
 const rateLimitRows = new Map();
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   rateLimit: {
     updateMany: async ({ where, data }) => {
       const row = rateLimitRows.get(where?.key);

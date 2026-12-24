@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from '@/components/icons';
 import { requestCustomerPasswordReset } from '@/app/actions/customer-password-reset';
 import { t, type Locale } from '@/lib/i18n';
@@ -14,6 +14,10 @@ import { Button, Card, Input } from '@/components/kit';
  */
 export default function CustomerForgotPasswordForm({ locale }: { locale: Locale }) {
   const [state, formAction, isPending] = useActionState(requestCustomerPasswordReset, {});
+  // Controlled email: useActionState resets the form element on return,
+  // which wiped the typed email after an error (F26 residual,
+  // 2026-12-24; same fix as the Dec 22 customer login email).
+  const [email, setEmail] = useState('');
   const tr = (path: string) => t(locale, path as never);
 
   return (
@@ -45,6 +49,8 @@ export default function CustomerForgotPasswordForm({ locale }: { locale: Locale 
             required
             autoComplete="email"
             placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
           />
 
           {state?.error && (

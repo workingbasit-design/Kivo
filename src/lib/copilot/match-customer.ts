@@ -34,6 +34,71 @@ export async function findCustomerNameCandidates(
   });
 }
 
+/**
+ * Exact full-name substring matches inside a raw message, longest name
+ * first (2026-12-24 deep test F1). The token parser drops date and
+ * province tokens, so "draft an invoice for QATEST Cust QC Dec24"
+ * parsed as "Qatest Cust Qc" and the exact stored customer
+ * "QATEST Cust QC Dec24" only earned a "Did you mean" clarification.
+ * Checking the message against existing customer names BEFORE token
+ * parsing resolves the name the user actually typed, whole.
+ *
+ * A match must sit on word boundaries (a customer named "Al" must not
+ * match inside "also"), and only the longest matching names are
+ * returned: "QATEST Cust" and "QATEST Cust QC Dec24" both appearing
+ * in the message resolves to the longer, more specific one. Two
+ * customers sharing that longest name both come back, so callers keep
+ * their duplicate-name clarification instead of guessing.
+ */
+export function exactSubstringMatches(
+  candidates: NameMatchCandidate[],
+  message: string
+): NameMatchCandidate[] {
+  const haystack = ` ${message.toLowerCase()} `;
+  const matches = candidates.filter((c) => {
+    const name = c.name.trim().toLowerCase();
+    if (name.length < 2) return false;
+    let from = 0;
+    for (;;) {
+      const at = haystack.indexOf(name, from);
+      if (at === -1) return false;
+      const before = haystack[at - 1] ?? ' ';
+      const after = haystack[at + name.length] ?? ' ';
+      if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) {
+        return true;
+      }
+      from = at + 1;
+    }
+  });
+  if (matches.length === 0) return [];
+  const longest = Math.max(...matches.map((c) => c.name.trim().length));
+  return matches.filter((c) => c.name.trim().length === longest);
+}
+
+/**
+ * Fetch the tenant's customers whose full stored name appears verbatim
+ * (case-insensitive) in the message, longest first. Prisma cannot
+ * express the reverse contains (name inside message), so this is raw
+ * SQL with bound parameters and a manual businessId scope, the same
+ * justification as the rate limiter; $queryRaw bypasses the tenant
+ * guard, so the scope here is the guard. The JS boundary and
+ * longest-match filter above makes the final call.
+ */
+export async function findExactSubstringCustomerMatches(
+  prisma: PrismaClient,
+  businessId: string,
+  message: string
+): Promise<NameMatchCandidate[]> {
+  const rows = await prisma.$queryRaw<NameMatchCandidate[]>`
+    SELECT "id", "name" FROM "Customer"
+    WHERE "businessId" = ${businessId}
+      AND length(trim("name")) >= 2
+      AND position(lower(trim("name")) in lower(${message})) > 0
+    ORDER BY length(trim("name")) DESC
+    LIMIT 25`;
+  return exactSubstringMatches(rows, message);
+}
+
 /** Exact match on trimmed + lowercased names; null when there is none. */
 export function exactNameMatch(
   candidates: NameMatchCandidate[],

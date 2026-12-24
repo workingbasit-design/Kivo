@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * In-memory stand-in for the modules src/app/api/copilot/route.ts touches,
  * for the lookup GET endpoint tests.
@@ -57,6 +58,8 @@ function pick(row, select) {
 const rateLimitRows = new Map();
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   rateLimit: {
     updateMany: async ({ where, data }) => {
       const row = rateLimitRows.get(where?.key);

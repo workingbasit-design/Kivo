@@ -487,6 +487,21 @@ function deterministicKey(
   return `det:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 }
 
+/**
+ * Client-supplied idempotency keys are scoped by business and confirm
+ * type (2026-12-24 architect): the bare `cli:${clientKey}` let a
+ * second business (or a different confirm type) replaying the same
+ * key within the TTL receive the first confirm's reply, invoice
+ * number and total included, while creating nothing of its own.
+ */
+function clientConfirmKey(
+  businessId: string,
+  type: 'job' | 'customer' | 'quote' | 'invoice',
+  clientKey: string
+): string {
+  return `cli:${businessId}:${type}:${clientKey.trim()}`;
+}
+
 function getConfirmEntry(key: string): ConfirmEntry | null {
   const entry = confirmStore.get(key);
   if (!entry) return null;
@@ -517,7 +532,9 @@ async function handleConfirm(
   clientKey: string | undefined,
   fr: boolean
 ) {
-  const key = clientKey?.trim() ? `cli:${clientKey.trim()}` : deterministicKey(businessId, draft);
+  const key = clientKey?.trim()
+    ? clientConfirmKey(businessId, 'job', clientKey)
+    : deterministicKey(businessId, draft);
 
   // Replay of an in-flight or recently completed confirm → original job.
   const existing = getConfirmEntry(key);
@@ -573,7 +590,7 @@ async function handleCustomerConfirm(
     draft.phone ?? '',
   ].join('|');
   const key = clientKey?.trim()
-    ? `cli:${clientKey.trim()}`
+    ? clientConfirmKey(businessId, 'customer', clientKey)
     : `det:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 
   const existing = getConfirmEntry(key);
@@ -681,7 +698,7 @@ async function handleQuoteConfirm(
     String(draft.price ?? ''),
   ].join('|');
   const key = clientKey?.trim()
-    ? `cli:${clientKey.trim()}`
+    ? clientConfirmKey(businessId, 'quote', clientKey)
     : `det:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 
   const existing = getConfirmEntry(key);
@@ -871,7 +888,7 @@ async function handleInvoiceConfirm(
     String(draft.price ?? ''),
   ].join('|');
   const key = clientKey?.trim()
-    ? `cli:${clientKey.trim()}`
+    ? clientConfirmKey(businessId, 'invoice', clientKey)
     : `det:${crypto.createHash('sha256').update(canonical).digest('hex')}`;
 
   const existing = getConfirmEntry(key);

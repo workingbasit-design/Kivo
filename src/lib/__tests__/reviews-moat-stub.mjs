@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * Test-only in-memory stand-in for the modules the review-moat server
  * actions touch: @/lib/prisma, @/lib/auth, @/lib/rate-limit,
@@ -70,6 +71,8 @@ function withRelations(row, select) {
 const rateLimitRows = new Map();
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   rateLimit: {
     updateMany: async ({ where, data }) => {
       const row = rateLimitRows.get(where?.key);

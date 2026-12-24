@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * Test-only in-memory stand-in for the modules
  * src/app/actions/customer-requests.ts touches:
@@ -60,6 +61,8 @@ function txStub() {
 }
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   business: {
     // Faithful emulation: honors the where-clause filters the action passes.
     findFirst: async ({ where }) => {

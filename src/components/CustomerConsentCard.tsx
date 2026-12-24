@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useRef } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { BellRing } from '@/components/icons';
 import { toast } from 'sonner';
 import { t, type Locale } from '@/lib/i18n';
@@ -52,7 +52,24 @@ export default function CustomerConsentCard({
       React throws hydration error #418 (2026-11-26 deep test). */
   timeZone: string;
 }) {
-  const [state, formAction, isPending] = useActionState(setCustomerConsentAction, {});
+  // Architect F13 (2026-12-24): the locale select was uncontrolled
+  // (defaultValue), so the kit select re-sync early-returned and the
+  // post-action form reset blanked it to Auto; a second save then
+  // silently cleared the saved en/fr. The consent checkbox had the
+  // same shape. Both are controlled now, with an epoch-key remount of
+  // the checkbox bumped after EVERY action return (success and error),
+  // the F1-F7 pattern.
+  const [consentChecked, setConsentChecked] = useState(consent);
+  const [preferredLocaleValue, setPreferredLocaleValue] = useState(preferredLocale ?? '');
+  const [consentEpoch, setConsentEpoch] = useState(0);
+  const [state, formAction, isPending] = useActionState(
+    async (prev: { ok?: boolean; error?: string }, formData: FormData) => {
+      const result = await setCustomerConsentAction(prev, formData);
+      setConsentEpoch((n) => n + 1);
+      return result;
+    },
+    {}
+  );
 
   useResultToast(state, {
     success: t(locale, 'messaging.consentSaved'),
@@ -83,10 +100,12 @@ export default function CustomerConsentCard({
           className="flex items-center gap-3 cursor-pointer rounded-xl border border-line bg-surface-2/60 px-4 py-3 min-h-[56px]"
         >
           <input
+            key={`consent-${consentEpoch}`}
             id="message-consent"
             type="checkbox"
             name="consent"
-            defaultChecked={consent}
+            checked={consentChecked}
+            onChange={(e) => setConsentChecked(e.target.checked)}
             className="w-5 h-5 rounded-md border-line-strong accent-ink focus-visible:ring-2 focus-visible:ring-ink/40 focus-visible:ring-offset-2"
           />
           <span className="text-sm font-semibold text-ink">
@@ -96,7 +115,8 @@ export default function CustomerConsentCard({
         <Select
           label={t(locale, 'messaging.preferredLocale')}
           name="preferredLocale"
-          defaultValue={preferredLocale ?? ''}
+          value={preferredLocaleValue}
+          onChange={(e) => setPreferredLocaleValue(e.target.value)}
           options={[
             { value: '', label: t(locale, 'messaging.localeAuto') },
             { value: 'en', label: 'English' },

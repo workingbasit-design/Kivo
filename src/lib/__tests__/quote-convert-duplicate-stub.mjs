@@ -1,3 +1,4 @@
+import { rateLimitQueryRaw } from './rate-limit-raw-stub.mjs';
 /**
  * In-memory stand-in for the modules convertQuoteToJob (src/app/actions/quotes.ts)
  * touches. The stubbed job.findFirst runs the REAL duplicate-conversion guard
@@ -27,6 +28,8 @@ export function resetQuoteConvertStub() {
 const rateLimitRows = new Map();
 
 export const prisma = {
+  // Atomic RateLimit upsert (2026-12-24 S4): synchronous raw emulation.
+  $queryRaw: rateLimitQueryRaw(rateLimitRows),
   rateLimit: {
     updateMany: async ({ where, data }) => {
       const row = rateLimitRows.get(where?.key);

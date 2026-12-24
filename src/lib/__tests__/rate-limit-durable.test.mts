@@ -116,6 +116,51 @@ describe('rateLimitDurable (S4)', () => {
     );
   });
 
+  // 2026-12-24 architect S4: the old updateMany-then-upsert pair let N
+  // concurrent attempts on a fresh/expired bucket all pass. The single
+  // atomic upsert (synchronously emulated by the stub, like Postgres
+  // row locking) must admit exactly `limit` of 50 concurrent callers.
+  it('50 concurrent on a fresh bucket, limit 8: exactly 8 ok, store count 50', async () => {
+    const key = `durable-conc-fresh-${Date.now()}`;
+    const results = await Promise.all(
+      Array.from({ length: 50 }, () =>
+        rateLimitDurable(key, { limit: 8, windowMs: 60_000 })
+      )
+    );
+    assert.equal(results.filter((r) => r.ok).length, 8);
+    assert.equal(results.filter((r) => !r.ok).length, 42);
+    assert.equal(stub.rateLimitStore.get(key)?.count, 50);
+  });
+
+  it('50 concurrent on an expired bucket, limit 8: exactly 8 ok, store count 50', async () => {
+    const key = `durable-conc-expired-${Date.now()}`;
+    stub.rateLimitStore.set(key, {
+      key,
+      count: 99,
+      resetAt: new Date(Date.now() - 1_000),
+    });
+    const results = await Promise.all(
+      Array.from({ length: 50 }, () =>
+        rateLimitDurable(key, { limit: 8, windowMs: 60_000 })
+      )
+    );
+    assert.equal(results.filter((r) => r.ok).length, 8);
+    assert.equal(results.filter((r) => !r.ok).length, 42);
+    assert.equal(stub.rateLimitStore.get(key)?.count, 50);
+  });
+
+  it('source shape: one atomic upsert, no updateMany/upsert race path', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const src = readFileSync(
+      fileURLToPath(new URL('../rate-limit-durable.ts', import.meta.url)),
+      'utf8'
+    );
+    assert.match(src, /ON CONFLICT \("key"\) DO UPDATE/);
+    assert.match(src, /RETURNING "count", "resetAt"/);
+    assert.doesNotMatch(src, /rateLimit\.updateMany|rateLimit\.upsert/);
+  });
+
   it('E2E gate: both flags + NODE_ENV=production does not bypass', async () => {
     const key = `durable-e2e-prod-${Date.now()}`;
     await withEnv(

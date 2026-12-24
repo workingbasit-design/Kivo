@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { MailQuestion, AlertCircle, CheckCircle2 } from '@/components/icons';
 import { requestPasswordReset } from '@/app/actions/password-reset';
 import { useT } from '@/components/LanguageToggle';
@@ -11,6 +11,10 @@ import { Button, Card, Input } from '@/components/kit';
 export default function ForgotPasswordPage() {
   const { t } = useT();
   const [state, formAction, isPending] = useActionState(requestPasswordReset, {});
+  // Controlled email: useActionState resets the form element on return,
+  // which wiped the typed email after an error (F26 residual,
+  // 2026-12-24; same fix as the Dec 22 login email).
+  const [email, setEmail] = useState('');
 
   return (
     <Card className="p-6 sm:p-8">
@@ -36,6 +40,8 @@ export default function ForgotPasswordPage() {
             required
             autoComplete="email"
             placeholder={t('t10misc.auth.emailPlaceholder')}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
           />
 
           {state?.error && (

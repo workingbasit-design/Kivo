@@ -99,3 +99,49 @@ test('bestSimilarCandidate returns null when no candidate shares the first token
   const rows = [{ id: '1', name: 'QATEST Cust 194234' }];
   assert.equal(bestSimilarCandidate(rows, 'Priya Sharma'), null);
 });
+
+// --- 2026-12-24 deep test F1: exact stored name inside the message ---
+import { exactSubstringMatches } from '../copilot/match-customer.ts';
+
+test('exactSubstringMatches resolves a name with a trailing date token whole', () => {
+  const rows = [
+    { id: '1', name: 'QATEST Cust' },
+    { id: '2', name: 'QATEST Cust QC Dec24' },
+  ];
+  const matches = exactSubstringMatches(
+    rows,
+    'draft an invoice for QATEST Cust QC Dec24 for $200 furnace tune-up'
+  );
+  assert.deepEqual(matches.map((m) => m.id), ['2'], 'longest match wins');
+});
+
+test('exactSubstringMatches is case-insensitive and needs word boundaries', () => {
+  assert.equal(
+    exactSubstringMatches([{ id: '1', name: 'Sarah Tremblay' }], 'facture pour sarah tremblay, 250 $')[0]?.id,
+    '1'
+  );
+  assert.deepEqual(
+    exactSubstringMatches([{ id: '1', name: 'Al' }], 'draft an invoice also for $200'),
+    [],
+    'no match inside another word'
+  );
+});
+
+test('exactSubstringMatches returns duplicates and equal-length distinct names', () => {
+  const dup = exactSubstringMatches(
+    [
+      { id: '1', name: 'Sarah' },
+      { id: '2', name: 'Sarah' },
+    ],
+    'invoice for Sarah for $200'
+  );
+  assert.equal(dup.length, 2, 'duplicate rows both return so caller clarifies');
+  const distinct = exactSubstringMatches(
+    [
+      { id: '1', name: 'Sarah Tremblay' },
+      { id: '2', name: 'Marie Tremblay' },
+    ],
+    'invoice for Sarah Tremblay and Marie Tremblay for $200'
+  );
+  assert.equal(distinct.length, 2, 'equal-length distinct names are ambiguous');
+});

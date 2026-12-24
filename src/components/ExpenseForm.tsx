@@ -54,14 +54,23 @@ export default function ExpenseForm({
   // its first option (MATERIALS / unlinked) while state keeps the chosen
   // value, so an error retry or a second edit-save silently changed them.
   // Epoch-key remount on every action return, same pattern as
-  // SettingsForm (27e73d6a). (Receipt file-input clearing is untouched.)
+  // SettingsForm (27e73d6a).
   const [selectEpoch, setSelectEpoch] = useState(0);
+  const [receiptName, setReceiptName] = useState<string | null>(null);
   const [state, formAction, isPending] = useActionState<ExpenseResult | null, FormData>(
     async (_prev: ExpenseResult | null, fd: FormData) => {
       const result = isEdit
         ? await updateExpense(initial.id, fd)
         : await createExpense(fd);
       setSelectEpoch((n) => n + 1);
+      // Architect F10 residual (2026-12-24): the post-action form reset
+      // clears the receipt file input, but the displayed filename
+      // state survived, so the form claimed a receipt was attached
+      // while a resubmit silently sent none. Clear the displayed name
+      // whenever the reset drops the file: any error return, and an
+      // edit-mode success (create-mode success already clears it with
+      // the rapid-entry field reset below).
+      if (!result.ok || isEdit) setReceiptName(null);
       return result;
     },
     null
@@ -78,7 +87,6 @@ export default function ExpenseForm({
   const [jobId, setJobId] = useState(initial?.jobId ?? '');
   const [note, setNote] = useState(initial?.note ?? '');
   const [removeReceipt, setRemoveReceipt] = useState(false);
-  const [receiptName, setReceiptName] = useState<string | null>(null);
   // 2026-12-21 leg B: create stays on /expenses/new with fields cleared
   // (rapid entry) and only a transient toast confirmed the save - QA
   // (and a user looking away) saw a silent blank form. Keep a

@@ -145,7 +145,9 @@ export async function confirmBatchInvoices(
     return { error: t(locale, 'billing.errors.loginAgain') };
   }
 
-  const ids = [...new Set((jobIds ?? []).filter((id) => typeof id === 'string' && id))];
+  // Sorted so concurrent confirms lock job rows in the same order and
+  // cannot deadlock each other (2026-12-24 architect M2).
+  const ids = [...new Set((jobIds ?? []).filter((id) => typeof id === 'string' && id))].sort();
   if (ids.length === 0) return { error: t(locale, 'billing.errors.nothingSelected') };
 
   const jobs = await prisma.job.findMany({
@@ -177,87 +179,129 @@ export async function confirmBatchInvoices(
 
   const numbers: string[] = [];
   const createdIds: string[] = [];
+  let createdCount = 0;
 
-  await prisma.$transaction(async (tx) => {
-    for (const job of jobs) {
-      // Server-side money math - never trusts client values. Per-line tax
-      // through the shared engine, identical to the batch preview.
-      // job.priceCents is the pre-tax subtotal in cents; tax is computed on
-      // the dollar value and stored back as cents. Slice 2: each job's tax
-      // follows its own service property province (pure computation, so
-      // it is safe inside this $transaction callback).
-      const subtotalCents = job.priceCents;
-      const subtotal = centsToDollars(subtotalCents);
-      const taxConfig = taxConfigForJob(business, job.property?.province, job.customer.province);
-      const gated = gatedTaxConfig(registered, taxConfig);
-      const taxRate = gated.taxRate;
-      const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
-        taxes: gated.taxes,
+  // M2 (2026-12-24 architect): the validation above runs OUTSIDE the
+  // transaction, so two tabs confirming the same batch both passed it
+  // and both created a full set of UNPAID invoices (deposits applied
+  // twice). Inside the transaction, first take a row write-lock on
+  // every job (updateMany on the row blocks a concurrent confirm until
+  // this transaction commits, the recordPayment idiom), then RE-READ
+  // and re-validate COMPLETED + still-uninvoiced, and build only from
+  // those fresh rows. The sentinel aborts the transaction so a stale
+  // confirm creates nothing and gets the same someInvalid message.
+  const batchInvalid = new Error('batch-invalid');
+  try {
+    await prisma.$transaction(async (tx) => {
+      for (const id of ids) {
+        await tx.job.updateMany({
+          where: { id, businessId },
+          data: { updatedAt: new Date() },
+        });
+      }
+      const freshJobs = await tx.job.findMany({
+        where: { id: { in: ids }, businessId },
+        include: {
+          customer: { select: { id: true, name: true, province: true } },
+          invoices: { where: { businessId }, select: { id: true, status: true } },
+          property: { select: { province: true } },
+        },
       });
-      const total = round2(subtotal + taxAmount);
-      const number = await nextDocumentNumber(tx, businessId, 'INVOICE');
+      const stillValid =
+        freshJobs.length === ids.length &&
+        freshJobs.every((j) => j.status === 'COMPLETED' && jobIsUninvoiced(j.invoices));
+      if (!stillValid) throw batchInvalid;
+      // Deterministic build order (sorted ids), from the fresh rows.
+      const orderedJobs = ids
+        .map((id) => freshJobs.find((j) => j.id === id))
+        .filter((j): j is (typeof freshJobs)[number] => j !== undefined);
+      createdCount = orderedJobs.length;
 
-      const invoice = await tx.invoice.create({
-        data: {
-          number,
-          date: invoiceDate,
-          dueAt: invoiceDueAt(invoiceDate, business?.timezone ?? 'America/Toronto'),
-          subtotalCents,
-          taxRate,
-          // 2026-11-06 deep test: without taxType the detail page cannot
-          // split the stored rate into lines and renders one bogus line
-          // ("GST 14.975%") for a Quebec invoice. gatedTaxConfig derives
-          // it from the same config that produced the rate.
-          taxType: gated.taxType,
-          taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
-          totalCents: dollarsToCents(total) ?? BigInt(0),
-          status: 'UNPAID',
-          notes: `Batch invoice for job "${job.title}"`,
-          customerId: job.customer.id,
+      for (const job of orderedJobs) {
+        // Server-side money math - never trusts client values. Per-line tax
+        // through the shared engine, identical to the batch preview.
+        // job.priceCents is the pre-tax subtotal in cents; tax is computed on
+        // the dollar value and stored back as cents. Slice 2: each job's tax
+        // follows its own service property province (pure computation, so
+        // it is safe inside this $transaction callback).
+        const subtotalCents = job.priceCents;
+        const subtotal = centsToDollars(subtotalCents);
+        const taxConfig = taxConfigForJob(business, job.property?.province, job.customer.province);
+        const gated = gatedTaxConfig(registered, taxConfig);
+        const taxRate = gated.taxRate;
+        const { taxAmount, breakdown: taxBreakdown } = calcTax(subtotal, {
+          taxes: gated.taxes,
+        });
+        const total = round2(subtotal + taxAmount);
+        const number = await nextDocumentNumber(tx, businessId, 'INVOICE');
+
+        const invoice = await tx.invoice.create({
+          data: {
+            number,
+            date: invoiceDate,
+            dueAt: invoiceDueAt(invoiceDate, business?.timezone ?? 'America/Toronto'),
+            subtotalCents,
+            taxRate,
+            // 2026-11-06 deep test: without taxType the detail page cannot
+            // split the stored rate into lines and renders one bogus line
+            // ("GST 14.975%") for a Quebec invoice. gatedTaxConfig derives
+            // it from the same config that produced the rate.
+            taxType: gated.taxType,
+            taxAmountCents: dollarsToCents(taxAmount) ?? BigInt(0),
+            totalCents: dollarsToCents(total) ?? BigInt(0),
+            status: 'UNPAID',
+            notes: `Batch invoice for job "${job.title}"`,
+            customerId: job.customer.id,
+            businessId,
+            jobId: job.id,
+            milestoneLabel: null,
+          },
+        });
+        await writeInvoiceTaxLines(tx, invoice.id, taxBreakdown, subtotal);
+        await tx.invoiceLineItem.create({
+          data: {
+            invoiceId: invoice.id,
+            description: job.title,
+            qty: 1,
+            unitPriceCents: subtotalCents,
+            position: 0,
+          },
+        });
+        // 2026-12-15 deep test (F-1): apply any collected quote deposit.
+        await applyQuoteDepositsToInvoiceTx(tx, {
           businessId,
-          jobId: job.id,
-          milestoneLabel: null,
-        },
-      });
-      await writeInvoiceTaxLines(tx, invoice.id, taxBreakdown, subtotal);
-      await tx.invoiceLineItem.create({
-        data: {
+          jobNotes: job.notes,
           invoiceId: invoice.id,
-          description: job.title,
-          qty: 1,
-          unitPriceCents: subtotalCents,
-          position: 0,
+          invoiceTotalCents: invoice.totalCents,
+        });
+        numbers.push(number);
+        createdIds.push(invoice.id);
+      }
+
+      await tx.automationLog.create({
+        data: {
+          businessId,
+          kind: 'BATCH_INVOICE',
+          summary: `Batch-created ${createdCount} invoice(s): ${numbers.join(', ')}`,
+          metaJson: JSON.stringify({
+            count: createdCount,
+            invoiceIds: createdIds,
+            jobIds: ids,
+            invoiceNumbers: numbers,
+          }),
         },
       });
-      // 2026-12-15 deep test (F-1): apply any collected quote deposit.
-      await applyQuoteDepositsToInvoiceTx(tx, {
-        businessId,
-        jobNotes: job.notes,
-        invoiceId: invoice.id,
-        invoiceTotalCents: invoice.totalCents,
-      });
-      numbers.push(number);
-      createdIds.push(invoice.id);
-    }
-
-    await tx.automationLog.create({
-      data: {
-        businessId,
-        kind: 'BATCH_INVOICE',
-        summary: `Batch-created ${jobs.length} invoice(s): ${numbers.join(', ')}`,
-        metaJson: JSON.stringify({
-          count: jobs.length,
-          invoiceIds: createdIds,
-          jobIds: ids,
-          invoiceNumbers: numbers,
-        }),
-      },
     });
-  });
+  } catch (err) {
+    if (err === batchInvalid) {
+      return { error: t(locale, 'billing.errors.someInvalid') };
+    }
+    throw err;
+  }
 
   revalidatePath('/invoices');
   revalidatePath('/jobs');
-  return { ok: true, created: jobs.length };
+  return { ok: true, created: createdCount };
 }
 
 /**
