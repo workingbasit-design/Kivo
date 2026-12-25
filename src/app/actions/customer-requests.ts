@@ -6,6 +6,7 @@ import { getCustomerSession } from '@/lib/customer-auth';
 import { prisma } from '@/lib/prisma';
 import { rateLimitDurable, QUOTE_REQUEST_LIMIT } from '@/lib/rate-limit-durable';
 import { leadExpiryDate } from '@/lib/lead-expiry';
+import { logger } from '@/lib/logger';
 
 export async function sendQuoteRequest(_prev: unknown, formData: FormData) {
   const session = await getCustomerSession();
@@ -73,7 +74,7 @@ export async function sendQuoteRequest(_prev: unknown, formData: FormData) {
       },
     });
 
-    await tx.lead.create({
+    const lead = await tx.lead.create({
       data: {
         name: customer.name || customer.email,
         phone: customer.phone,
@@ -84,12 +85,26 @@ export async function sendQuoteRequest(_prev: unknown, formData: FormData) {
         businessId: business.id,
         expiresAt: leadExpiryDate(),
       },
+      select: { id: true },
     });
 
-    return qr;
+    return { qr, leadId: lead.id };
   });
 
-  redirect(`/customer/requests/${quoteRequest.id}`);
+  // Outgoing webhook: lead created for the business. Best-effort.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(business.id, 'lead.created', {
+      lead_id: quoteRequest.leadId,
+      name: customer.name || customer.email,
+      source: 'Directory',
+      status: 'NEW',
+    });
+  } catch (err) {
+    logger.error('customer-requests: lead.created webhook failed', { businessId: business.id, leadId: quoteRequest.leadId, error: err });
+  }
+
+  redirect(`/customer/requests/${quoteRequest.qr.id}`);
 }
 
 /**

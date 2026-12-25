@@ -18,6 +18,7 @@ import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
 import { botCheckFailed } from '@/lib/bot-check';
 import { getCustomerSession } from '@/lib/customer-auth';
+import { logger } from '@/lib/logger';
 
 export type DirectoryActionResult = {
   ok?: boolean;
@@ -205,7 +206,7 @@ export async function submitQuoteRequest(
       .filter(Boolean)
       .join('\n');
 
-    await prisma.$transaction(
+    const createdLeads = await prisma.$transaction(
       matches.map((m) =>
         prisma.lead.create({
           data: {
@@ -218,9 +219,26 @@ export async function submitQuoteRequest(
             businessId: m.id,
             expiresAt: leadExpiryDate(),
           },
+          select: { id: true, businessId: true },
         })
       )
     );
+
+    // Outgoing webhook: one lead.created per matched business.
+    // Best-effort - the requester already has their confirmation.
+    for (const lead of createdLeads) {
+      try {
+        const { emitWebhookEvent } = await import('@/lib/webhooks');
+        await emitWebhookEvent(lead.businessId, 'lead.created', {
+          lead_id: lead.id,
+          name,
+          source: 'Directory',
+          status: 'NEW',
+        });
+      } catch (err) {
+        logger.error('directory: lead.created webhook failed', { businessId: lead.businessId, leadId: lead.id, error: err });
+      }
+    }
 
     return { ok: true, businessNames: matches.map((m) => m.name) };
   } catch {

@@ -59,6 +59,13 @@ test('event catalog and header names are stable', () => {
     'invoice.paid',
     'customer.created',
     'payment.recorded',
+    'quote.created',
+    'quote.sent',
+    'quote.approved',
+    'lead.created',
+    'job.updated',
+    'customer.updated',
+    'invoice.updated',
   ]);
   assert.equal(WEBHOOK_SIGNATURE_HEADER, 'X-EveryJob-Signature');
   assert.equal(WEBHOOK_EVENT_HEADER, 'X-EveryJob-Event');

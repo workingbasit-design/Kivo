@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { leadSchema, LEAD_STATUSES } from '@/lib/validations';
 import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { logger } from '@/lib/logger';
 
 export type ActionResult = { error?: string; ok?: boolean };
 
@@ -78,6 +79,19 @@ export async function createLead(
     });
   } catch {
     // Best-effort: the lead itself was already created.
+  }
+
+  // Outgoing webhook: lead created. Best-effort - never fails creation.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'lead.created', {
+      lead_id: lead.id,
+      name,
+      source: nullIfEmpty(source),
+      status,
+    });
+  } catch (err) {
+    logger.error('leads: lead.created webhook failed', { businessId, leadId: lead.id, error: err });
   }
 
   revalidatePath('/leads');

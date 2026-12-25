@@ -42,6 +42,7 @@ import { attachAutoChecklistsBestEffort } from '@/lib/checklist-auto-attach';
 import { sendPlatformEmail } from '@/lib/messaging/platform-email';
 import { quoteEmail } from '@/lib/messaging/email-templates';
 import { appBaseUrl } from '@/lib/app-url';
+import { logger } from '@/lib/logger';
 
 export type ActionResult = { error?: string; ok?: boolean; id?: string };
 
@@ -274,6 +275,20 @@ export async function createQuote(
   });
 
   revalidatePath('/quotes');
+  // Outgoing webhook: quote created. Best-effort - never fails creation.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'quote.created', {
+      quote_id: quote.id,
+      number: quote.number,
+      title: quote.title,
+      customer_id: quote.customerId,
+      status: quote.status,
+      total: centsToDollars(quote.totalCents),
+    });
+  } catch (err) {
+    logger.error('quotes: quote.created webhook failed', { businessId, quoteId: quote.id, error: err });
+  }
   redirect(`/quotes/${quote.id}`);
 }
 
@@ -671,6 +686,24 @@ export async function updateQuoteStatus(
     }
   }
 
+  // Outgoing webhooks: quote sent / approved. Best-effort - the status
+  // change already succeeded.
+  if (status === 'SENT' || status === 'APPROVED') {
+    try {
+      const { emitWebhookEvent } = await import('@/lib/webhooks');
+      await emitWebhookEvent(businessId, status === 'SENT' ? 'quote.sent' : 'quote.approved', {
+        quote_id: id,
+        number: quote.number,
+        title: quote.title,
+        customer_id: quote.customerId,
+        status,
+        total: centsToDollars(quote.totalCents),
+      });
+    } catch (err) {
+      logger.error('quotes: quote status webhook failed', { businessId, quoteId: id, error: err });
+    }
+  }
+
   revalidatePath('/quotes');
   revalidatePath(`/quotes/${id}`);
   return { ok: true };
@@ -807,6 +840,21 @@ export async function sendQuoteEmail(
 
   if (quote.status === 'DRAFT') {
     await prisma.quote.update({ where: { id, businessId }, data: { status: 'SENT' } });
+    // Outgoing webhook: quote sent (first send only - re-sending an
+    // already-SENT quote does not re-emit). Best-effort.
+    try {
+      const { emitWebhookEvent } = await import('@/lib/webhooks');
+      await emitWebhookEvent(businessId, 'quote.sent', {
+        quote_id: id,
+        number: quote.number,
+        title: quote.title,
+        customer_id: quote.customerId,
+        status: 'SENT',
+        total: centsToDollars(quote.totalCents),
+      });
+    } catch (err) {
+      logger.error('quotes: quote.sent webhook failed', { businessId, quoteId: id, error: err });
+    }
   }
   revalidatePath('/quotes');
   revalidatePath(`/quotes/${id}`);
@@ -1418,6 +1466,28 @@ export async function portalQuoteDecisionByToken(
     }
   } catch {
     // Best-effort: the portal decision already succeeded.
+  }
+
+  // Outgoing webhook: quote approved by the customer in the portal.
+  // Best-effort - the decision already succeeded.
+  if (decision === 'APPROVED') {
+    try {
+      const full = await prisma.quote.findFirst({
+        where: { id: quoteId, businessId: resolved.rec.businessId },
+        select: { number: true, title: true, customerId: true, totalCents: true },
+      });
+      const { emitWebhookEvent } = await import('@/lib/webhooks');
+      await emitWebhookEvent(resolved.rec.businessId, 'quote.approved', {
+        quote_id: quoteId,
+        number: full?.number ?? null,
+        title: full?.title ?? null,
+        customer_id: full?.customerId ?? null,
+        status: 'APPROVED',
+        total: full ? centsToDollars(full.totalCents) : null,
+      });
+    } catch (err) {
+      logger.error('quotes: quote.approved webhook failed', { businessId: resolved.rec.businessId, quoteId, error: err });
+    }
   }
 
   revalidatePath(`/q/${token}`);

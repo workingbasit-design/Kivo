@@ -248,3 +248,22 @@ test('schema and settings toggle are wired tenant-scoped', () => {
   assert.ok(client.includes('name="autoAttachJobs"'));
   assert.ok(client.includes("t(locale, 'jobops.templates.autoAttach')"));
 });
+
+test('manual apply is idempotent: already-applied template is a no-op', () => {
+  // 2026-12-25 deep test: auto-attached template re-applied by hand
+  // duplicated every label (3 items became 6). applyChecklistTemplate
+  // must check sourceTemplateId provenance, tenant/job scoped, BEFORE
+  // appending, and return ok without writing.
+  const jobops = readRel('src/app/actions/jobops.ts');
+  const start = jobops.indexOf('export async function applyChecklistTemplate(');
+  assert.ok(start >= 0, 'applyChecklistTemplate exists');
+  const fn = jobops.slice(start, jobops.indexOf('export async function addChecklistItem(', start));
+  const guard = fn.indexOf('sourceTemplateId: template.id, job: { businessId }');
+  const append = fn.indexOf('prisma.jobChecklistItem.createMany');
+  assert.ok(guard >= 0, 'guard queries existing rows by sourceTemplateId, scoped to the job and business');
+  assert.ok(append > guard, 'guard runs before the append');
+  assert.match(fn, /if \(alreadyApplied\) \{[\s\S]*?return \{ ok: true \};/);
+  // Job and template ownership are still checked before the guard.
+  assert.ok(fn.indexOf('getOwnedJob(businessId, jobId)') < guard);
+  assert.ok(fn.indexOf('where: { id: templateId, businessId }') < guard);
+});

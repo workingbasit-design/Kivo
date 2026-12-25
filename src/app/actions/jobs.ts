@@ -367,6 +367,18 @@ export async function updateJob(
   }
 
   revalidateJobPaths(id);
+  // Outgoing webhook: job updated. Best-effort - never fails the update.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'job.updated', {
+      job_id: id,
+      title: parsed.data.title,
+      customer_id: parsed.data.customerId,
+      status: existing.status,
+    });
+  } catch (err) {
+    logger.error('jobs: job.updated webhook failed', { businessId, jobId: id, error: err });
+  }
   redirect(`/jobs/${id}`);
 }
 
@@ -443,6 +455,19 @@ export async function updateJobStatus(
       logger.error('jobs: job.completed webhook failed', { businessId, jobId, error: err });
     }
   }
+  // Outgoing webhook: job updated (status change). A completion also
+  // emitted job.completed above. Best-effort.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'job.updated', {
+      job_id: jobId,
+      title: job.title,
+      customer_id: job.customerId ?? null,
+      status: newStatus,
+    });
+  } catch (err) {
+    logger.error('jobs: job.updated webhook failed', { businessId, jobId, error: err });
+  }
   return { ok: true, ...(startedAt ? { startedAt: startedAt.toISOString() } : {}) };
 }
 
@@ -515,6 +540,18 @@ export async function updateJobSchedule(
       // TODO(logging): migrate to structured logger (src/lib/logger.ts)
       console.error('[jobs] job.completed webhook failed', err);
     }
+  }
+  // Outgoing webhook: job updated (reschedule). Best-effort.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'job.updated', {
+      job_id: jobId,
+      title: job.title,
+      customer_id: job.customerId ?? null,
+      status,
+    });
+  } catch (err) {
+    logger.error('jobs: job.updated webhook failed', { businessId, jobId, error: err });
   }
   return { ok: true };
 }

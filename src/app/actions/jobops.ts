@@ -201,6 +201,20 @@ export async function applyChecklistTemplate(
   });
   if (!template) return err('notFound');
 
+  // Idempotent apply, same dedupe semantics as attachAutoChecklists: rows
+  // copied from this template carry sourceTemplateId, so a template that
+  // was auto-attached at job creation (or already applied by hand) is a
+  // no-op instead of duplicating every label. Deleting all of the
+  // template's items clears the marker, so re-applying after that works.
+  const alreadyApplied = await prisma.jobChecklistItem.findFirst({
+    where: { jobId, sourceTemplateId: template.id, job: { businessId } },
+    select: { id: true },
+  });
+  if (alreadyApplied) {
+    revalidateJob(jobId);
+    return { ok: true };
+  }
+
   const max = await prisma.jobChecklistItem.aggregate({
     where: { jobId },
     _max: { sortOrder: true },

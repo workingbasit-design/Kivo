@@ -162,6 +162,17 @@ export async function updateCustomer(
     },
   });
 
+  // Outgoing webhook: customer updated. Best-effort - never fails the update.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'customer.updated', {
+      customer_id: id,
+      name,
+    });
+  } catch (err) {
+    logger.error('customers: customer.updated webhook failed', { businessId, customerId: id, error: err });
+  }
+
   revalidatePath('/customers');
   revalidatePath(`/customers/${id}`);
   return { ok: true };

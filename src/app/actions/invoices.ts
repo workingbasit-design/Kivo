@@ -440,6 +440,18 @@ export async function updateInvoiceStatus(
   } catch (err) {
     console.error('invoices: audit write failed for updateInvoiceStatus', { businessId, invoiceId: id, error: err });
   }
+  // Outgoing webhook: invoice updated. Best-effort - never fails the update.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'invoice.updated', {
+      invoice_id: id,
+      number: invoice.number,
+      status,
+      total: centsToDollars(invoice.totalCents),
+    });
+  } catch (err) {
+    logger.error('invoices: invoice.updated webhook failed', { businessId, invoiceId: id, error: err });
+  }
   revalidatePath('/invoices');
   revalidatePath(`/invoices/${id}`);
   return { ok: true };
@@ -632,6 +644,19 @@ export async function voidInvoice(
     );
   } catch (err) {
     console.error('invoices: audit write failed for voidInvoice', { businessId, invoiceId: id, error: err });
+  }
+
+  // Outgoing webhook: invoice updated (voided). Best-effort.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'invoice.updated', {
+      invoice_id: id,
+      number: invoice.number,
+      status: 'VOID',
+      total: centsToDollars(invoice.totalCents),
+    });
+  } catch (err) {
+    logger.error('invoices: invoice.updated webhook failed', { businessId, invoiceId: id, error: err });
   }
 
   revalidatePath('/invoices');
