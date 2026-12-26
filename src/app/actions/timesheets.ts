@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { parseDateTimeInputInTimezone } from '@/lib/utils';
+import { findOverlappingEntry } from '@/lib/timesheet-overlap';
 
 export type TimesheetResult = { error?: string; ok?: boolean };
 
@@ -161,6 +162,28 @@ export async function createManualEntry(input: {
     });
     if (!job) return { error: 'Selected job not found.' };
     jobId = job.id;
+  }
+
+  // 2026-12-26 tester deep test: overlapping manual entries were
+  // accepted silently and double-counted hours. Reject any overlap
+  // with the same person's entries in this business (open entries
+  // included); touching endpoints stay allowed.
+  const sameDayEntries = await prisma.timeEntry.findMany({
+    where: {
+      userId: member.userId,
+      businessId,
+      clockIn: { lt: end },
+      OR: [{ clockOut: null }, { clockOut: { gt: start } }],
+    },
+    select: { clockIn: true, clockOut: true },
+  });
+  if (
+    findOverlappingEntry({ clockIn: start, clockOut: end }, sameDayEntries)
+  ) {
+    return {
+      error:
+        'This entry overlaps an existing time entry for this team member. Adjust the times or delete the other entry first.',
+    };
   }
 
   await prisma.timeEntry.create({

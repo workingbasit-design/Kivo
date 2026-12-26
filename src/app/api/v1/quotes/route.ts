@@ -1,0 +1,55 @@
+/**
+ * GET /api/v1/quotes - list quotes (tenant-scoped, read-only).
+ *
+ * Auth: Authorization: Bearer <api key> with the `read` scope.
+ * Optional ?status=DRAFT|SENT|APPROVED|DECLINED and ?limit=1..100.
+ * Money: `total` in CAD dollars (database holds bigint cents).
+ * Errors are always JSON: { error: string }.
+ */
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
+import { centsToDollars } from '@/lib/money';
+import { parseV1Limit, parseV1Status } from '@/lib/v1-read';
+
+const QUOTE_STATUSES = ['DRAFT', 'SENT', 'APPROVED', 'DECLINED'] as const;
+
+const select = {
+  id: true,
+  number: true,
+  title: true,
+  customerId: true,
+  status: true,
+  totalCents: true,
+  expiresAt: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export async function GET(req: Request) {
+  const auth = await authenticateV1Request(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  if (!hasScope(auth.key, 'read')) {
+    return NextResponse.json({ error: 'This API key lacks the read scope.' }, { status: 403 });
+  }
+  const url = new URL(req.url);
+  const status = parseV1Status(url.searchParams.get('status'), QUOTE_STATUSES);
+  if (status === null) {
+    return NextResponse.json(
+      { error: `Invalid status. Use one of: ${QUOTE_STATUSES.join(', ')}.` },
+      { status: 422 }
+    );
+  }
+  const quotes = await prisma.quote.findMany({
+    where: { businessId: auth.key.businessId, ...(status ? { status } : {}) },
+    orderBy: { createdAt: 'desc' },
+    take: parseV1Limit(url.searchParams.get('limit')),
+    select,
+  });
+  return NextResponse.json({
+    data: quotes.map(({ totalCents, ...rest }) => ({
+      ...rest,
+      total: centsToDollars(totalCents),
+    })),
+  });
+}
