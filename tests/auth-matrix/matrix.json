@@ -977,6 +977,42 @@
     },
     {
       "type": "route",
+      "path": "/api/v1/leads",
+      "methods": [
+        "GET"
+      ],
+      "auth": "api-key",
+      "hint": "deny:all-personas",
+      "expected": {
+        "anonymous": "deny",
+        "consumer": "deny",
+        "ownerA": "deny",
+        "adminA": "deny",
+        "dispatcherA": "deny",
+        "technicianA": "deny",
+        "ownerB": "deny"
+      }
+    },
+    {
+      "type": "route",
+      "path": "/api/v1/quotes",
+      "methods": [
+        "GET"
+      ],
+      "auth": "api-key",
+      "hint": "deny:all-personas",
+      "expected": {
+        "anonymous": "deny",
+        "consumer": "deny",
+        "ownerA": "deny",
+        "adminA": "deny",
+        "dispatcherA": "deny",
+        "technicianA": "deny",
+        "ownerB": "deny"
+      }
+    },
+    {
+      "type": "route",
       "path": "/api/whatsapp/webhook",
       "methods": [
         "GET",
