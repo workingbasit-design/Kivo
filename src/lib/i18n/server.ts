@@ -3,7 +3,7 @@
  * Import this only from server components / server actions.
  */
 import { cookies } from 'next/headers';
-import { LOCALE_COOKIE, normalizeLocale, type Locale } from './index';
+import { LOCALE_COOKIE, normalizeLocale, type Locale } from './index.ts';
 
 export async function getLocale(): Promise<Locale> {
   const store = await cookies();

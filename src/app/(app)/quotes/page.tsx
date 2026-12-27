@@ -10,6 +10,7 @@ import { QUOTE_STATUSES } from '@/lib/validations';
 import { centsToDollars } from '@/lib/money';
 import { isQuoteExpired } from '@/lib/quote-expiry';
 import { convertedQuoteNumbers } from '@/lib/quotes';
+import { quoteAgreedTotal } from '@/lib/quote-totals';
 import { getTaxConfig } from '@/lib/tax';
 import QuotesClient, { type QuoteListItem, type StaleQuoteItem } from './QuotesClient';
 import type { ExportColumn } from '@/components/ExportButtons';
@@ -57,7 +58,10 @@ export default async function QuotesPage({
     }),
     prisma.quote.findMany({
       where: { businessId },
-      include: { customer: { select: { name: true } } },
+      include: {
+        customer: { select: { name: true } },
+        addons: { select: { priceCents: true, selected: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: takeWithProbe(limit),
     }),
@@ -81,6 +85,10 @@ export default async function QuotesPage({
         id: true,
         number: true,
         totalCents: true,
+        taxType: true,
+        taxRate: true,
+        status: true,
+        addons: { select: { priceCents: true, selected: true } },
         updatedAt: true,
         customer: { select: { name: true, phone: true } },
       },
@@ -109,11 +117,37 @@ export default async function QuotesPage({
   const quoteRows = quotePage.rows;
 
   const convertedNumbers = convertedQuoteNumbers(convertedJobs.map((j) => j.notes));
+  // List rows (and the open-pipeline total derived from them) show the
+  // AGREED total for approved quotes: base + selected add-ons + tax on
+  // them (2026-12-29 tester: approved QC quote listed $172.46 base
+  // while the agreed total was $195.46). Draft/sent/declined rows keep
+  // the stored base exactly.
+  const fallbackTaxes = getTaxConfig(business?.regionCode, business?.taxRegion).taxes;
+  const agreedTotal = (q: {
+    status: string;
+    totalCents: bigint;
+    taxType: string | null;
+    taxRate: number | null;
+    addons: { priceCents: bigint; selected: boolean }[];
+  }) =>
+    q.status === 'APPROVED'
+      ? quoteAgreedTotal(
+          centsToDollars(q.totalCents),
+          q.taxType,
+          q.taxRate,
+          business?.gstHstRegistered ?? false,
+          fallbackTaxes,
+          q.addons.map((a) => ({
+            price: centsToDollars(a.priceCents),
+            selected: a.selected,
+          }))
+        )
+      : centsToDollars(q.totalCents);
   const quotes: QuoteListItem[] = quoteRows.map((q) => ({
     id: q.id,
     number: q.number,
     title: q.title,
-    total: centsToDollars(q.totalCents),
+    total: agreedTotal(q),
     status: q.status,
     createdAt: q.createdAt.toISOString(),
     customer: { name: q.customer.name },
@@ -125,7 +159,7 @@ export default async function QuotesPage({
   const staleQuotes: StaleQuoteItem[] = staleRows.map((q) => ({
     id: q.id,
     number: q.number,
-    total: centsToDollars(q.totalCents),
+    total: agreedTotal(q),
     updatedAt: q.updatedAt.toISOString(),
     customer: { name: q.customer.name, phone: q.customer.phone },
   }));

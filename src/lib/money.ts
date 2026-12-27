@@ -11,6 +11,15 @@
 
 export type CurrencyCode = 'CAD';
 
+/**
+ * Largest single money amount (dollars) any form may store. Matches the
+ * long-standing $10,000,000 cap on job price / quote total / invoice
+ * subtotal / payment amount in validations.ts; expense, part unit cost,
+ * equipment purchase cost and checklist-template price now share it
+ * (2026-12-29 tester: a $999,999,999 expense was accepted).
+ */
+export const MAX_MONEY_AMOUNT = 10_000_000;
+
 /** Canada-only: always CAD. Kept for call-site compatibility. */
 export function normalizeCurrency(_currency: string | null | undefined): CurrencyCode {
   return 'CAD';

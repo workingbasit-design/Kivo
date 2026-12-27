@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { unsafeUnscoped } from '@/lib/tenant-guard';
 import { rateLimitDurable, QUOTE_REQUEST_LIMIT, REPORT_LIMIT } from '@/lib/rate-limit-durable';
 import { leadExpiryDate } from '@/lib/lead-expiry';
-import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
 import {
   publicClientIp,
   matchesServiceKeyword,
@@ -166,7 +166,7 @@ export async function submitQuoteRequest(
   const { serviceNeed, city, area, name, phone, details } = parsed.data;
 
   const phoneCheck = validateCustomerPhone(phone);
-  if (!phoneCheck.ok) return { error: INVALID_PHONE_MESSAGE, values };
+  if (!phoneCheck.ok) return { error: invalidPhoneMessage(await getLocale()), values };
 
   // The public form must never crash the page: any unexpected failure
   // (database hiccup, deploy cutover) becomes a friendly retry message.

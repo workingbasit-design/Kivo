@@ -93,6 +93,11 @@ export async function headers() {
   return new Headers();
 }
 
+// next/headers cookies (jobs.ts -> @/lib/i18n/server getLocale)
+export async function cookies() {
+  return { get: () => undefined };
+}
+
 export function redirect() {
   throw new Error('redirect() called in test');
 }

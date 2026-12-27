@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, UserRound } from '@/components/icons';
 import { toast } from 'sonner';
 import { updateProfile } from '@/app/actions/auth';
@@ -18,6 +18,11 @@ export default function ProfileForm({
   initial: { name: string; email: string; phone: string; googleLinked: boolean };
 }) {
   const [state, formAction, isPending] = useActionState(updateProfile, {});
+  // Controlled (F25, 2026-12-29 tester): a failed save resets the form
+  // element, which wiped the edited name and the typed phone when the
+  // phone was invalid. State survives the reset.
+  const [name, setName] = useState(initial.name);
+  const [phone, setPhone] = useState(initial.phone);
 
   useEffect(() => {
     if (state?.ok) toast.success(t(locale, 'googleAuth.profileSaved'));
@@ -36,7 +41,8 @@ export default function ProfileForm({
             name="name"
             type="text"
             autoComplete="name"
-            defaultValue={initial.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             placeholder={initial.name || '-'}
             className="w-full px-4 py-2.5 rounded-xl border border-line bg-surface-2 text-sm text-ink placeholder:text-ink-2 focus:outline-none focus:ring-2 focus:ring-ink/30 focus:border-asphalt"
           />
@@ -51,7 +57,8 @@ export default function ProfileForm({
             type="tel"
             autoComplete="tel"
             inputMode="tel"
-            defaultValue={initial.phone}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
             placeholder={t(locale, 'googleAuth.phonePlaceholder')}
             className="w-full px-4 py-2.5 rounded-xl border border-line bg-surface-2 text-sm text-ink placeholder:text-ink-2 focus:outline-none focus:ring-2 focus:ring-ink/30 focus:border-asphalt"
           />

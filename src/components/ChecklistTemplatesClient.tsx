@@ -245,15 +245,32 @@ function TemplateEditor({
   locale: Locale;
   onDone: () => void;
 }) {
+  // Controlled fields (F19, 2026-12-29 tester): a failed save (e.g. a
+  // price over the $10M cap) resets the form element, which wiped
+  // name/price/duration/notes/items. State survives the reset; the
+  // autoAttach checkbox also carries an epoch key bumped on every
+  // action return so its DOM checked state re-applies from state.
+  const [name, setName] = useState(template?.name ?? '');
+  const [price, setPrice] = useState(
+    template?.price != null ? String(template.price) : ''
+  );
+  const [durationMin, setDurationMin] = useState(
+    template?.durationMin != null ? String(template.durationMin) : ''
+  );
+  const [notes, setNotes] = useState(template?.notes ?? '');
+  const [items, setItems] = useState(template?.items.join('\n') ?? '');
+  const [autoAttach, setAutoAttach] = useState(template?.autoAttachJobs ?? false);
+  const [checkboxEpoch, setCheckboxEpoch] = useState(0);
   const action = template ? updateChecklistTemplate : createChecklistTemplate;
   const [state, formAction, isPending] = useActionState<JobOpsActionResult, FormData>(
-    action,
+    async (prev, formData) => {
+      const result = await action(prev, formData);
+      setCheckboxEpoch((n) => n + 1);
+      return result;
+    },
     {}
   );
   const formRef = useRef<HTMLFormElement>(null);
-  // Controlled so a failed save (which resets uncontrolled fields) does
-  // not silently flip the toggle back.
-  const [autoAttach, setAutoAttach] = useState(template?.autoAttachJobs ?? false);
   const bundle = (key: string) => t(locale, `t10misc.templates.${key}`);
 
   useEffect(() => {
@@ -273,7 +290,8 @@ function TemplateEditor({
             required
             minLength={2}
             maxLength={120}
-            defaultValue={template?.name ?? ''}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             placeholder={t(locale, 'jobops.templates.namePlaceholder')}
             className={`${jInputClass} min-h-[44px]`}
             autoFocus
@@ -289,7 +307,8 @@ function TemplateEditor({
               type="number"
               min={0}
               step="0.01"
-              defaultValue={template?.price ?? ''}
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
               placeholder={bundle('priceHint')}
               className={jInputClass}
             />
@@ -304,7 +323,8 @@ function TemplateEditor({
               min={5}
               max={1440}
               step="1"
-              defaultValue={template?.durationMin ?? ''}
+              value={durationMin}
+              onChange={(e) => setDurationMin(e.target.value)}
               placeholder={bundle('durationHint')}
               className={jInputClass}
             />
@@ -318,7 +338,8 @@ function TemplateEditor({
             name="notes"
             rows={2}
             maxLength={2000}
-            defaultValue={template?.notes ?? ''}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
             placeholder={bundle('notesHint')}
             className={jInputClass}
           />
@@ -331,13 +352,15 @@ function TemplateEditor({
             name="items"
             required
             rows={6}
-            defaultValue={template?.items.join('\n') ?? ''}
+            value={items}
+            onChange={(e) => setItems(e.target.value)}
             className={`${jInputClass} font-mono text-[13px]`}
           />
           <p className="text-[11px] text-ink-2 mt-1">{t(locale, 'jobops.templates.itemsHint')}</p>
         </div>
         <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
           <input
+            key={`autoAttach-${checkboxEpoch}`}
             type="checkbox"
             name="autoAttachJobs"
             checked={autoAttach}

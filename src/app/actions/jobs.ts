@@ -10,7 +10,8 @@ import { auditUserAction } from '@/lib/audit';
 import { requireMembership } from '@/lib/membership';
 import { jobSchema, JOB_STATUSES } from '@/lib/validations';
 import { isValidTransition, deriveJobWindow } from '@/lib/job-status';
-import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
+import { getLocale } from '@/lib/i18n/server';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { normalizeJobTime, parseDateInputInTimezone } from '@/lib/utils';
 import { dollarsToCents } from '@/lib/money';
@@ -99,7 +100,7 @@ export async function createJob(
     let phoneNorm: string | null = null;
     if (phone) {
       const phoneCheck = validatePhone(phone, business?.regionCode ?? 'CA');
-      if (!phoneCheck.ok) return { error: INVALID_PHONE_MESSAGE };
+      if (!phoneCheck.ok) return { error: invalidPhoneMessage(await getLocale()) };
       phoneNorm = phoneCheck.digits;
     }
     const customer = await prisma.customer.create({

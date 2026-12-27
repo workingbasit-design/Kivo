@@ -6,6 +6,8 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { unsafeUnscoped } from '@/lib/tenant-guard';
+import { getLocale } from '@/lib/i18n/server';
+import { t } from '@/lib/i18n';
 
 export type BookingResult = { error?: string; ok?: boolean };
 
@@ -67,7 +69,7 @@ export async function saveBookingSettings(
     })
   );
   if (clash) {
-    return { error: 'This booking link is already taken. Try another one.' };
+    return { error: t(await getLocale(), 'errors.bookingLinkTaken') };
   }
 
   const bookingPage = await prisma.bookingPage.upsert({

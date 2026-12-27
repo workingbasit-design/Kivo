@@ -117,6 +117,9 @@ export function validatePhone() {
   return { ok: true };
 }
 export const INVALID_PHONE_MESSAGE = 'Invalid phone';
+export function invalidPhoneMessage() {
+  return 'Invalid phone';
+}
 
 // @/lib/rate-limit
 export function rateLimit() {
@@ -124,9 +127,13 @@ export function rateLimit() {
 }
 export const ACTION_LIMIT = 100;
 
-// next/headers (pulled in via jobs.ts -> custom-fields.ts, R16)
+// next/headers (pulled in via jobs.ts -> custom-fields.ts, R16;
+// cookies via jobs.ts -> @/lib/i18n/server getLocale, 2026-12-29)
 export async function headers() {
   return new Headers();
+}
+export async function cookies() {
+  return { get: () => undefined };
 }
 
 // @/lib/settle-job-paid (dynamic import inside jobs.ts)

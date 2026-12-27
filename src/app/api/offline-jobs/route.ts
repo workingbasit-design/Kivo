@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { getActiveMembershipForUser } from '@/lib/membership';
 import { jobSchema } from '@/lib/validations';
-import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
+import { getLocale } from '@/lib/i18n/server';
 import { checkSameOrigin, originForbidden } from '@/lib/csrf';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { dollarsToCents } from '@/lib/money';
@@ -76,7 +77,11 @@ export async function POST(req: NextRequest) {
     let phoneNorm: string | null = null;
     if (p.newCustomerPhone.trim()) {
       const phoneCheck = validatePhone(p.newCustomerPhone.trim(), business?.regionCode ?? 'CA');
-      if (!phoneCheck.ok) return NextResponse.json({ error: INVALID_PHONE_MESSAGE }, { status: 400 });
+      if (!phoneCheck.ok)
+        return NextResponse.json(
+          { error: invalidPhoneMessage(await getLocale()) },
+          { status: 400 }
+        );
       phoneNorm = phoneCheck.digits;
     }
     const customer = await prisma.customer.create({

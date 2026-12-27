@@ -3,6 +3,7 @@
  * job costing (profit/margin), expense + rate validation, and CSV escaping.
  * No I/O, no Prisma - safe to import from server actions and node:test.
  */
+import { MAX_MONEY_AMOUNT } from './money.ts';
 
 /** Expense categories stored on JobExpense.category. */
 export const EXPENSE_CATEGORIES = ['MATERIALS', 'TRAVEL', 'OTHER'] as const;
@@ -149,6 +150,8 @@ export function validateExpenseInput(raw: {
   const amount = typeof raw.amount === 'number' ? raw.amount : Number(String(raw.amount ?? '').trim());
   if (!Number.isFinite(amount) || amount <= 0)
     return { ok: false, error: 'expenseAmountInvalid' };
+  if (amount > MAX_MONEY_AMOUNT)
+    return { ok: false, error: 'expenseAmountTooLarge' };
 
   const category = String(raw.category ?? '').trim().toUpperCase();
   if (!isExpenseCategory(category)) return { ok: false, error: 'expenseCategoryInvalid' };

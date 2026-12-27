@@ -5,7 +5,8 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { leadSchema, LEAD_STATUSES } from '@/lib/validations';
-import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
+import { getLocale } from '@/lib/i18n/server';
 import { logger } from '@/lib/logger';
 
 export type ActionResult = { error?: string; ok?: boolean };
@@ -50,7 +51,7 @@ export async function createLead(
     select: { regionCode: true },
   });
   const phoneCheck = validatePhone(phone, business?.regionCode ?? 'CA');
-  if (!phoneCheck.ok) return { error: INVALID_PHONE_MESSAGE };
+  if (!phoneCheck.ok) return { error: invalidPhoneMessage(await getLocale()) };
 
   const lead = await prisma.lead.create({
     data: {

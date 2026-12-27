@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
-import { dollarsToCents } from '@/lib/money';
+import { dollarsToCents, MAX_MONEY_AMOUNT } from '@/lib/money';
 
 export interface ActionResult {
   ok: boolean;
@@ -21,12 +21,29 @@ async function checkLimit(userId: string): Promise<ActionResult | null> {
   return null;
 }
 
+// Overflow caps (2026-12-29 tester: quantity 9999999999 was accepted
+// and polluted inventory value). Quantity/reorder share a generous
+// stock cap; unit cost shares the $10M money cap.
+const MAX_PART_QUANTITY = 1_000_000;
+
 const partSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(100),
   sku: z.string().trim().max(50).optional(),
-  quantity: z.coerce.number().min(0, 'Quantity cannot be negative').default(0),
-  reorderPoint: z.coerce.number().min(0).optional(),
-  unitCost: z.coerce.number().min(0).optional(),
+  quantity: z.coerce
+    .number()
+    .min(0, 'Quantity cannot be negative')
+    .max(MAX_PART_QUANTITY, 'Quantity must be 1,000,000 or less')
+    .default(0),
+  reorderPoint: z.coerce
+    .number()
+    .min(0)
+    .max(MAX_PART_QUANTITY, 'Reorder point must be 1,000,000 or less')
+    .optional(),
+  unitCost: z.coerce
+    .number()
+    .min(0)
+    .max(MAX_MONEY_AMOUNT, 'Unit cost must be $10,000,000 or less')
+    .optional(),
   unit: z.string().trim().max(20).optional(),
   notes: z.string().trim().max(2000).optional(),
 });
@@ -112,6 +129,9 @@ export async function adjustPartQuantity(id: string, delta: number): Promise<Act
   const { businessId, user } = await requireAuth();
   const limited = await checkLimit(user.id);
   if (limited) return limited;
+  if (!Number.isFinite(delta) || Math.abs(delta) > MAX_PART_QUANTITY) {
+    return { ok: false, error: 'Quantity change is too large' };
+  }
 
   // Atomic: the "won't go below zero" guard lives in the WHERE clause, so
   // concurrent taps can't race a read-then-write into negative stock.
@@ -120,7 +140,10 @@ export async function adjustPartQuantity(id: string, delta: number): Promise<Act
     where: {
       id,
       businessId,
-      quantity: { gte: -delta },
+      quantity:
+        delta > 0
+          ? { gte: -delta, lte: MAX_PART_QUANTITY - delta }
+          : { gte: -delta },
     },
     data: { quantity: { increment: delta } },
   });
@@ -130,7 +153,13 @@ export async function adjustPartQuantity(id: string, delta: number): Promise<Act
       select: { id: true },
     });
     if (!exists) return { ok: false, error: 'Part not found' };
-    return { ok: false, error: 'Quantity cannot go below zero' };
+    return {
+      ok: false,
+      error:
+        delta > 0
+          ? 'Quantity must be 1,000,000 or less'
+          : 'Quantity cannot go below zero',
+    };
   }
   revalidatePath('/inventory');
   return { ok: true };

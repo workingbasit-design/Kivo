@@ -11,6 +11,8 @@ const fragment = {
   en: {
     errors: {
       somethingWentWrong: 'Something went wrong. Please try again.',
+      invalidPhone: "That phone number doesn't look valid.",
+      bookingLinkTaken: 'This booking link is already taken. Try another one.',
       tooManyRequests: 'Too many requests. Please wait a moment and try again.',
       notFound: 'That record could not be found.',
       uploadFailed: 'Upload failed. Please try again.',
@@ -38,6 +40,8 @@ const fragment = {
   fr: {
     errors: {
       somethingWentWrong: 'Une erreur est survenue. Veuillez réessayer.',
+      invalidPhone: 'Ce numéro de téléphone ne semble pas valide.',
+      bookingLinkTaken: 'Ce lien de réservation est déjà pris. Essayez-en un autre.',
       tooManyRequests: 'Trop de requêtes. Veuillez patienter un moment et réessayer.',
       notFound: 'Cet enregistrement est introuvable.',
       uploadFailed: 'Le téléversement a échoué. Veuillez réessayer.',

@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { LIST_MAX_SIZE } from '@/lib/list-page';
 import { unsafeUnscoped } from '@/lib/tenant-guard';
 import { rateLimitDurable } from '@/lib/rate-limit-durable';
-import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
 import { parseTimeToMinutes } from '@/lib/routes';
 import { dayRange, parseDateInputInTimezone, todayInTimezone } from '@/lib/utils';
 import { getLocale } from '@/lib/i18n/server';
@@ -265,7 +265,7 @@ async function runBookingWithTime(
   const businessId = page.businessId;
 
   const phoneCheck = validatePhone(phone, page.business.regionCode ?? 'CA');
-  if (!phoneCheck.ok) return { error: INVALID_PHONE_MESSAGE };
+  if (!phoneCheck.ok) return { error: invalidPhoneMessage(locale) };
   const phoneNorm = phoneCheck.digits;
 
   // 2026-11-25 deep test (end-user): the requested date must be stored as

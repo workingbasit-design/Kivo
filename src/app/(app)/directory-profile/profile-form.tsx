@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 import { AlertCircle } from '@/components/icons';
 import { toast } from 'sonner';
 import { updateDirectoryProfile } from '@/app/actions/directory-profile';
@@ -23,7 +23,29 @@ export type ProfileInitial = {
 /** Editable public directory profile - EN + Canadian French. */
 export default function DirectoryProfileForm({ initial }: { initial: ProfileInitial }) {
   const { t } = useResolvedT();
-  const [state, formAction, isPending] = useActionState(updateDirectoryProfile, {});
+  // Controlled fields (F12 bundle, 2026-12-29 tester): a failed save
+  // resets the form element, which wiped every uncontrolled field and
+  // reverted the checkboxes. State survives the reset; the checkboxes
+  // also carry an epoch key bumped on every action return so their DOM
+  // checked state re-applies from state.
+  const [headline, setHeadline] = useState(initial.headline);
+  const [headlineFr, setHeadlineFr] = useState(initial.headlineFr);
+  const [intro, setIntro] = useState(initial.intro);
+  const [introFr, setIntroFr] = useState(initial.introFr);
+  const [description, setDescription] = useState(initial.description);
+  const [descriptionFr, setDescriptionFr] = useState(initial.descriptionFr);
+  const [serviceAreas, setServiceAreas] = useState(initial.serviceAreas);
+  const [showPhone, setShowPhone] = useState(initial.showPhone);
+  const [enabled, setEnabled] = useState(initial.enabled);
+  const [checkboxEpoch, setCheckboxEpoch] = useState(0);
+  const [state, formAction, isPending] = useActionState(
+    async (prev: Awaited<ReturnType<typeof updateDirectoryProfile>>, formData: FormData) => {
+      const result = await updateDirectoryProfile(prev, formData);
+      setCheckboxEpoch((n) => n + 1);
+      return result;
+    },
+    {}
+  );
 
   useEffect(() => {
     if (state?.ok) toast.success(t('t10misc.profile.saved'));
@@ -39,32 +61,32 @@ export default function DirectoryProfileForm({ initial }: { initial: ProfileInit
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
-          <Input label={t('t10misc.profile.headlineEn')} hint={t('t10misc.profile.headlineEnHint')} name="headline" defaultValue={initial.headline} maxLength={120} placeholder={t('t10misc.profile.headlineEnHint')} />
-          <Input label={t('t10misc.profile.headlineFr')} hint={t('t10misc.profile.headlineFrHint')} name="headlineFr" defaultValue={initial.headlineFr} maxLength={120} placeholder={t('t10misc.profile.headlineFrHint')} />
+          <Input label={t('t10misc.profile.headlineEn')} hint={t('t10misc.profile.headlineEnHint')} name="headline" value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={120} placeholder={t('t10misc.profile.headlineEnHint')} />
+          <Input label={t('t10misc.profile.headlineFr')} hint={t('t10misc.profile.headlineFrHint')} name="headlineFr" value={headlineFr} onChange={(e) => setHeadlineFr(e.target.value)} maxLength={120} placeholder={t('t10misc.profile.headlineFrHint')} />
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
-          <Textarea label={t('t10misc.profile.introEn')} hint={t('t10misc.profile.introEnHint')} name="intro" defaultValue={initial.intro} maxLength={500} rows={2} />
-          <Textarea label={t('t10misc.profile.introFr')} name="introFr" defaultValue={initial.introFr} maxLength={500} rows={2} />
+          <Textarea label={t('t10misc.profile.introEn')} hint={t('t10misc.profile.introEnHint')} name="intro" value={intro} onChange={(e) => setIntro(e.target.value)} maxLength={500} rows={2} />
+          <Textarea label={t('t10misc.profile.introFr')} name="introFr" value={introFr} onChange={(e) => setIntroFr(e.target.value)} maxLength={500} rows={2} />
         </div>
 
         <div className="grid sm:grid-cols-2 gap-4">
-          <Textarea label={t('t10misc.profile.aboutEn')} hint={t('t10misc.profile.aboutEnHint')} name="description" defaultValue={initial.description} maxLength={2000} rows={4} />
-          <Textarea label={t('t10misc.profile.aboutFr')} name="descriptionFr" defaultValue={initial.descriptionFr} maxLength={2000} rows={4} />
+          <Textarea label={t('t10misc.profile.aboutEn')} hint={t('t10misc.profile.aboutEnHint')} name="description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} rows={4} />
+          <Textarea label={t('t10misc.profile.aboutFr')} name="descriptionFr" value={descriptionFr} onChange={(e) => setDescriptionFr(e.target.value)} maxLength={2000} rows={4} />
         </div>
 
-        <Input label={t('t10misc.profile.areasServed')} hint={t('t10misc.profile.areasHint')} name="serviceAreas" defaultValue={initial.serviceAreas} maxLength={500} />
+        <Input label={t('t10misc.profile.areasServed')} hint={t('t10misc.profile.areasHint')} name="serviceAreas" value={serviceAreas} onChange={(e) => setServiceAreas(e.target.value)} maxLength={500} />
 
         <div className="space-y-2.5">
           <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer">
-            <input type="checkbox" name="showPhone" defaultChecked={initial.showPhone} className="mt-0.5 w-5 h-5 accent-ink shrink-0" />
+            <input key={`showPhone-${checkboxEpoch}`} type="checkbox" name="showPhone" checked={showPhone} onChange={(e) => setShowPhone(e.target.checked)} className="mt-0.5 w-5 h-5 accent-ink shrink-0" />
             <span>
               <span className="font-semibold">{t('t10misc.profile.showPhone')}</span>
               <span className="block text-ink-2">{t('t10misc.profile.showPhoneHint')}</span>
             </span>
           </label>
           <label className="flex items-start gap-2.5 text-xs text-ink cursor-pointer">
-            <input type="checkbox" name="enabled" defaultChecked={initial.enabled} className="mt-0.5 w-5 h-5 accent-ink shrink-0" />
+            <input key={`enabled-${checkboxEpoch}`} type="checkbox" name="enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="mt-0.5 w-5 h-5 accent-ink shrink-0" />
             <span>
               <span className="font-semibold">{t('t10misc.profile.bookingEnabled')}</span>
               <span className="block text-ink-2">{t('t10misc.profile.bookingEnabledHint')}</span>

@@ -5,7 +5,7 @@ import { requireAuth } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
-import { dollarsToCents } from '@/lib/money';
+import { dollarsToCents, MAX_MONEY_AMOUNT } from '@/lib/money';
 
 export interface ActionResult {
   ok: boolean;
@@ -29,7 +29,11 @@ const equipmentSchema = z.object({
   installDate: z.string().optional(),
   // D5 (2026-10-21): optional purchase cost, entered in dollars and
   // stored as integer cents — same pattern as inventory unitCost.
-  purchaseCost: z.coerce.number().min(0).optional(),
+  purchaseCost: z.coerce
+    .number()
+    .min(0)
+    .max(MAX_MONEY_AMOUNT, 'Purchase cost must be $10,000,000 or less')
+    .optional(),
   notes: z.string().trim().max(2000).optional(),
   customerId: z.string().min(1),
 });

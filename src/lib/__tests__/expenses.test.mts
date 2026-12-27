@@ -158,3 +158,36 @@ test('expense error keys resolve in en and fr, no double errors segment (F20)', 
     }
   }
 });
+
+test('expense amount cap: $10M shared money cap, en/fr error keys resolve', () => {
+  // 2026-12-29 tester: a $999,999,999 standalone expense was accepted.
+  const huge = validateExpenseForm({
+    description: 'x',
+    amount: '999999999',
+    category: 'OTHER',
+    spentAt: '2026-10-12',
+  });
+  assert.deepEqual(huge, {
+    ok: false,
+    error: 'jobops.errors.expenseAmountTooLarge',
+  });
+  const atCap = validateExpenseForm({
+    description: 'x',
+    amount: '10000000',
+    category: 'OTHER',
+    spentAt: '2026-10-12',
+  });
+  assert.equal(atCap.ok, true, 'exactly at the cap still passes');
+  const jobHuge = validateExpenseInput({
+    description: 'x',
+    amount: '99999999999',
+    category: 'OTHER',
+    spentAt: '2026-10-12',
+  });
+  assert.equal(jobHuge.ok, false);
+  if (!jobHuge.ok) assert.equal(jobHuge.error, 'expenseAmountTooLarge');
+  for (const locale of ['en', 'fr'] as const) {
+    const hit = t(locale, 'jobops.errors.expenseAmountTooLarge');
+    assert.ok(hit && hit !== 'jobops.errors.expenseAmountTooLarge', locale);
+  }
+});

@@ -478,3 +478,51 @@ test('F9 residual InvoiceForm: date and notes controlled', () => {
   assertControlled(src, 'name="date"');
   assertControlled(src, 'name="notes"');
 });
+
+/**
+ * Tester batch 2026-12-29 (legB forms): F25 profile name/phone wiped
+ * on an invalid-phone error, F19 checklist template fields wiped on a
+ * server error (huge price), F12 directory profile same uncontrolled
+ * pattern bundled opportunistically. Same controlled pattern; the
+ * checkboxes carry an epoch key bumped on every action return.
+ */
+
+test('F25 ProfileForm: name and phone controlled', () => {
+  const src = read('components/ProfileForm.tsx');
+  assertControlled(src, 'name="name"');
+  assertControlled(src, 'name="phone"');
+  assert.doesNotMatch(src, /defaultValue=\{initial/);
+});
+
+test('F19 ChecklistTemplatesClient: fields controlled, autoAttach epoch checkbox', () => {
+  const src = read('components/ChecklistTemplatesClient.tsx');
+  for (const name of ['name', 'price', 'durationMin', 'notes', 'items']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assertEpochControlled(src, 'name="autoAttachJobs"', 'checkboxEpoch', 'checked');
+  assert.doesNotMatch(src, /defaultValue=\{template/);
+  assertBumpAfterAwait(src, 'await action(prev, formData)', 'setCheckboxEpoch');
+});
+
+test('F12 DirectoryProfileForm: fields controlled, checkboxes epoch-keyed', () => {
+  const src = read('app/(app)/directory-profile/profile-form.tsx');
+  for (const name of [
+    'headline',
+    'headlineFr',
+    'intro',
+    'introFr',
+    'description',
+    'descriptionFr',
+    'serviceAreas',
+  ]) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assertEpochControlled(src, 'name="showPhone"', 'checkboxEpoch', 'checked');
+  assertEpochControlled(src, 'name="enabled"', 'checkboxEpoch', 'checked');
+  assert.doesNotMatch(src, /defaultValue=\{initial|defaultChecked/);
+  assertBumpAfterAwait(
+    src,
+    'await updateDirectoryProfile(prev, formData)',
+    'setCheckboxEpoch'
+  );
+});

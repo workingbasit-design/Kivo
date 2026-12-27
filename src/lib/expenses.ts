@@ -2,6 +2,7 @@
  * Pure helpers for standalone expense tracking (/expenses).
  * No I/O, no Prisma - safe for node:test.
  */
+import { MAX_MONEY_AMOUNT } from './money.ts';
 
 export const EXPENSE_CATEGORIES = ['MATERIALS', 'TRAVEL', 'OTHER'] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
@@ -50,6 +51,8 @@ export function validateExpenseForm(raw: {
   const amount = Number(String(raw.amount ?? '').trim());
   if (!Number.isFinite(amount) || amount <= 0)
     return { ok: false, error: 'jobops.errors.expenseAmountInvalid' };
+  if (amount > MAX_MONEY_AMOUNT)
+    return { ok: false, error: 'jobops.errors.expenseAmountTooLarge' };
 
   const category = String(raw.category ?? '').trim().toUpperCase();
   if (!isExpenseCategory(category))

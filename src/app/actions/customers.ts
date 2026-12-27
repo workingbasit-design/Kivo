@@ -9,7 +9,8 @@ import { auditUserAction } from '@/lib/audit';
 import { requireMembership } from '@/lib/membership';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { customerSchema } from '@/lib/validations';
-import { validatePhone, INVALID_PHONE_MESSAGE } from '@/lib/phone';
+import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
+import { getLocale } from '@/lib/i18n/server';
 import { validatePostalCode, INVALID_POSTAL_MESSAGE } from '@/lib/postal';
 import { tagsToDb } from '@/lib/tags';
 
@@ -21,12 +22,12 @@ async function businessRegion(_businessId: string): Promise<string> {
 }
 
 /** Validate an optional phone; returns the E.164 digit form or an error. */
-function checkPhone(
+async function checkPhone(
   phone: string,
   region: string
-): { digits: string | null } | { error: string } {
+): Promise<{ digits: string | null } | { error: string }> {
   const result = validatePhone(phone, region);
-  if (!result.ok) return { error: INVALID_PHONE_MESSAGE };
+  if (!result.ok) return { error: invalidPhoneMessage(await getLocale()) };
   return { digits: result.digits };
 }
 
@@ -84,7 +85,7 @@ export async function createCustomer(
   const { name, phone, email, address, province, postalCode, notes, tags } = parsed.data;
 
   const region = await businessRegion(businessId);
-  const phoneCheck = checkPhone(phone, region);
+  const phoneCheck = await checkPhone(phone, region);
   if ('error' in phoneCheck) return { error: phoneCheck.error };
   const postalCheck = checkPostalCode(postalCode, region);
   if ('error' in postalCheck) return { error: postalCheck.error };
@@ -142,7 +143,7 @@ export async function updateCustomer(
   const { name, phone, email, address, province, postalCode, notes, tags } = parsed.data;
 
   const region = await businessRegion(businessId);
-  const phoneCheck = checkPhone(phone, region);
+  const phoneCheck = await checkPhone(phone, region);
   if ('error' in phoneCheck) return { error: phoneCheck.error };
   const postalCheck = checkPostalCode(postalCode, region);
   if ('error' in postalCheck) return { error: postalCheck.error };

@@ -6,8 +6,19 @@
  */
 
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
+import { t, type Locale } from './i18n/index.ts';
 
+/** English fallback; prefer invalidPhoneMessage(locale) at call sites. */
 export const INVALID_PHONE_MESSAGE = "That phone number doesn't look valid.";
+
+/**
+ * Localized invalid-phone error (2026-12-29 tester: the English literal
+ * showed in the French UI on the quote-request form). Callers pass the
+ * request locale from getLocale().
+ */
+export function invalidPhoneMessage(locale: Locale): string {
+  return t(locale, 'errors.invalidPhone');
+}
 
 /** Canada-only: always CA. Kept as a function for call-site compatibility. */
 export function countryForRegion(_regionCode?: string | null): CountryCode {

@@ -5,6 +5,7 @@
  *
  * Pure functions - no I/O, safe to import from server actions and node:test.
  */
+import { MAX_MONEY_AMOUNT } from './money.ts';
 
 /** Optional bundle fields stored on ChecklistTemplate. */
 export interface TemplateBundleFields {
@@ -17,7 +18,6 @@ export type BundleParseResult =
   | { ok: true; data: TemplateBundleFields }
   | { ok: false; errorEn: string; errorFr: string };
 
-const MAX_PRICE = 10_000_000;
 const MAX_NOTES = 2000;
 
 /** Parse an optional price input: blank -> null, else a number >= 0. */
@@ -25,11 +25,11 @@ export function parseOptionalPrice(raw: unknown): BundleParseResult {
   const s = String(raw ?? '').trim();
   if (s === '') return { ok: true, data: { price: null, durationMin: null, notes: null } };
   const n = Number(s);
-  if (!Number.isFinite(n) || n < 0 || n > MAX_PRICE) {
+  if (!Number.isFinite(n) || n < 0 || n > MAX_MONEY_AMOUNT) {
     return {
       ok: false,
-      errorEn: `Enter a valid price (0 or more, up to $${MAX_PRICE.toLocaleString('en-CA')}).`,
-      errorFr: `Entrez un prix valide (0 ou plus, jusqu'à ${MAX_PRICE.toLocaleString('fr-CA')} $).`,
+      errorEn: `Enter a valid price (0 or more, up to $${MAX_MONEY_AMOUNT.toLocaleString('en-CA')}).`,
+      errorFr: `Entrez un prix valide (0 ou plus, jusqu'à ${MAX_MONEY_AMOUNT.toLocaleString('fr-CA')} $).`,
     };
   }
   return { ok: true, data: { price: n, durationMin: null, notes: null } };
