@@ -12,6 +12,13 @@ import { HONEYPOT_FIELD, FORM_STARTED_FIELD } from '@/lib/bot-check';
 export default function RegisterPage() {
   const { t } = useT();
   const [state, formAction, isPending] = useActionState(register, {});
+  // F22 (2026-12-27 architect, live-proven): name/business/email were
+  // bare, so the post-action form reset wiped them on a short-password
+  // error. Non-password fields are controlled now; the password stays
+  // uncontrolled so it still wipes on error.
+  const [regName, setRegName] = useState('');
+  const [regBusinessName, setRegBusinessName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
   // B11.1: honeypot + fill-time timestamp for the server-side bot check.
   const [formStartedAt] = useState(() => String(Date.now()));
 
@@ -52,6 +59,8 @@ export default function RegisterPage() {
           required
           autoComplete="name"
           placeholder={t('t10misc.auth.yourNamePlaceholder')}
+          value={regName}
+          onChange={(e) => setRegName(e.target.value)}
         />
 
         <Input
@@ -61,6 +70,8 @@ export default function RegisterPage() {
           required
           autoComplete="organization"
           placeholder={t('t10misc.auth.businessNamePlaceholder')}
+          value={regBusinessName}
+          onChange={(e) => setRegBusinessName(e.target.value)}
         />
 
         <Input
@@ -70,6 +81,8 @@ export default function RegisterPage() {
           required
           autoComplete="email"
           placeholder={t('t10misc.auth.emailPlaceholder')}
+          value={regEmail}
+          onChange={(e) => setRegEmail(e.target.value)}
         />
 
         <Input

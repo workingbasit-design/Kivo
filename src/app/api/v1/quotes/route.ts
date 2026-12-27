@@ -11,8 +11,10 @@ import { prisma } from '@/lib/prisma';
 import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
 import { centsToDollars } from '@/lib/money';
 import { parseV1Limit, parseV1Status } from '@/lib/v1-read';
+import { QUOTE_STATUSES } from '@/lib/validations';
 
-const QUOTE_STATUSES = ['DRAFT', 'SENT', 'APPROVED', 'DECLINED'] as const;
+// Derived from the write schema (2026-12-27 architect audit), never a
+// hand-copied list that can drift from the statuses quotes can hold.
 
 const select = {
   id: true,

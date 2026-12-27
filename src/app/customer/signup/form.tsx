@@ -17,6 +17,13 @@ import { HONEYPOT_FIELD, FORM_STARTED_FIELD } from '@/lib/bot-check';
 export default function CustomerSignupForm({ locale }: { locale: Locale }) {
   const [state, formAction, isPending] = useActionState(customerSignup, { error: '' });
   const [showPassword, setShowPassword] = useState(false);
+  // F22 (2026-12-27 architect): name/email/phone/city were bare, so the
+  // post-action form reset wiped them on any signup error. They are
+  // controlled now; the password stays uncontrolled so it still wipes.
+  const [signupName, setSignupName] = useState('');
+  const [signupEmail, setSignupEmail] = useState('');
+  const [signupPhone, setSignupPhone] = useState('');
+  const [signupCity, setSignupCity] = useState('');
   const tr = (path: string) => t(locale, path as never);
   // B11.1: honeypot + fill-time timestamp for the server-side bot check.
   const [formStartedAt] = useState(() => String(Date.now()));
@@ -71,6 +78,8 @@ export default function CustomerSignupForm({ locale }: { locale: Locale }) {
             required
             autoComplete="name"
             placeholder="Jane Doe"
+            value={signupName}
+            onChange={(e) => setSignupName(e.target.value)}
           />
 
           <Input
@@ -80,6 +89,8 @@ export default function CustomerSignupForm({ locale }: { locale: Locale }) {
             required
             autoComplete="email"
             placeholder="you@example.com"
+            value={signupEmail}
+            onChange={(e) => setSignupEmail(e.target.value)}
           />
 
           <div className="grid grid-cols-2 gap-3">
@@ -89,6 +100,8 @@ export default function CustomerSignupForm({ locale }: { locale: Locale }) {
               type="tel"
               autoComplete="tel"
               placeholder="(416) 555-0100"
+              value={signupPhone}
+              onChange={(e) => setSignupPhone(e.target.value)}
             />
             <Input
               label={tr('customer.auth.cityOptional')}
@@ -96,6 +109,8 @@ export default function CustomerSignupForm({ locale }: { locale: Locale }) {
               type="text"
               autoComplete="address-level2"
               placeholder="Toronto"
+              value={signupCity}
+              onChange={(e) => setSignupCity(e.target.value)}
             />
           </div>
 

@@ -50,9 +50,15 @@ export default async function InvoicePortalPage({
   const resolved = await resolveShareToken(token, 'INVOICE');
   if (!resolved.ok) return <PortalNotice variant="expired" />;
 
+  // S11 (2026-12-27 architect): a token row with a null invoiceId must
+  // never reach the query. Passing `id: undefined` drops the id filter
+  // and findFirst would return the first invoice of the business.
+  const invoiceId = resolved.rec.invoiceId;
+  if (!invoiceId) return <PortalNotice variant="expired" />;
+
   const invoice = await prisma.invoice.findFirst({
     where: {
-      id: resolved.rec.invoiceId ?? undefined,
+      id: invoiceId,
       businessId: resolved.rec.businessId,
     },
     select: {

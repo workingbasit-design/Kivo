@@ -814,15 +814,49 @@ export async function createCreditNote(
   const invoice = await ownedInvoice(businessId, invoiceId);
   if (!invoice) return { error: 'Invoice not found.' };
 
+  // M4 (2026-12-27 architect): a credit note corrects a sent invoice,
+  // so a voided invoice takes none, and credits can never exceed the
+  // invoice total. The cap is checked in cents after dollarsToCents
+  // (M6: a huge finite amount like 1e308 converts to null here, never
+  // a BigInt(Infinity) 500).
+  if (invoice.status === 'VOID' || invoice.voidedAt) {
+    return { error: 'A voided invoice cannot take a credit note.' };
+  }
+  const amountCents = dollarsToCents(amountDollars);
+  if (amountCents === null || amountCents <= BigInt(0)) {
+    return { error: 'Credit amount must be greater than zero.' };
+  }
+  if (amountCents > invoice.totalCents) {
+    return { error: 'Credit amount cannot be more than the invoice total.' };
+  }
+
   // Number generated inside the same transaction as the insert (M4).
-  await prisma.$transaction(async (tx) => {
+  // The invoice row lock serializes concurrent credit notes so the
+  // aggregate cap below cannot be raced past the total.
+  const overCap = await prisma.$transaction(async (tx) => {
+    const locked = await tx.invoice.updateMany({
+      where: { id: invoiceId, businessId },
+      data: { updatedAt: new Date() },
+    });
+    if (locked.count === 0) return true;
+    const fresh = await tx.invoice.findFirst({
+      where: { id: invoiceId, businessId },
+      select: { status: true, voidedAt: true, totalCents: true },
+    });
+    if (!fresh || fresh.status === 'VOID' || fresh.voidedAt) return true;
+    const existing = await tx.creditNote.aggregate({
+      where: { businessId, invoiceId },
+      _sum: { amountCents: true },
+    });
+    const credited = existing._sum.amountCents ?? BigInt(0);
+    if (credited + amountCents > fresh.totalCents) return true;
     const number = await nextDocumentNumber(tx, businessId, 'CREDIT_NOTE');
     const note = await tx.creditNote.create({
       data: {
         number,
         invoiceId,
         businessId,
-        amountCents: BigInt(Math.round(amountDollars * 100)),
+        amountCents,
         reason,
       },
     });
@@ -835,7 +869,13 @@ export async function createCreditNote(
       undefined,
       { number, amountCents: note.amountCents.toString(), invoiceId }
     );
+    return false;
   });
+  if (overCap) {
+    return {
+      error: 'Credit notes for this invoice cannot add up to more than the invoice total.',
+    };
+  }
 
   revalidatePath('/invoices');
   return { ok: true };

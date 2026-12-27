@@ -142,6 +142,21 @@ export const prisma = {
       return row;
     },
     findUnique: async ({ where }) => customerResetTokens.get(where?.tokenHash) ?? null,
+    // S9 conditional claim (2026-12-27): only an unused row matching
+    // id + customerId is claimed; count 0 when another confirm won.
+    updateMany: async ({ where, data }) => {
+      for (const row of customerResetTokens.values()) {
+        if (
+          row.id === where?.id &&
+          row.customerId === where?.customerId &&
+          (where?.usedAt !== null || row.usedAt === null)
+        ) {
+          Object.assign(row, data);
+          return { count: 1 };
+        }
+      }
+      return { count: 0 };
+    },
     update: async ({ where, data }) => {
       for (const row of customerResetTokens.values()) {
         if (row.id === where?.id) {

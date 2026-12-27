@@ -298,7 +298,31 @@ function LeadCard({ lead, locale }: { lead: LeadItem; locale: Locale }) {
  * in the empty state) and the page header (LeadsHeader).
  */
 function LeadForm({ locale, onClose }: { locale: Locale; onClose: () => void }) {
-  const [state, formAction, isPending] = useActionState(createLead, {});
+  // F15 (2026-12-27 architect, live-proven): every field was bare or
+  // uncontrolled, so the post-action form reset wiped name/phone/email
+  // on an invalid-phone error and blanked the source select. All fields
+  // are controlled now (the controlled kit Select re-syncs itself after
+  // the reset, the F16 pattern), and a successful save clears them for
+  // the next lead since the form stays mounted.
+  const [leadName, setLeadName] = useState('');
+  const [leadPhone, setLeadPhone] = useState('');
+  const [leadEmail, setLeadEmail] = useState('');
+  const [leadSource, setLeadSource] = useState('');
+  const [leadDetails, setLeadDetails] = useState('');
+  const [state, formAction, isPending] = useActionState(
+    async (prev: { ok?: boolean; error?: string }, formData: FormData) => {
+      const result = await createLead(prev, formData);
+      if (result?.ok) {
+        setLeadName('');
+        setLeadPhone('');
+        setLeadEmail('');
+        setLeadSource('');
+        setLeadDetails('');
+      }
+      return result;
+    },
+    {}
+  );
 
   useResultToast(state, {
     success: t(locale, 't10money.leadSaved'),
@@ -324,6 +348,8 @@ function LeadForm({ locale, onClose }: { locale: Locale; onClose: () => void }) 
           name="name"
           required
           placeholder={t(locale, 't10money.leadNamePlaceholder')}
+          value={leadName}
+          onChange={(e) => setLeadName(e.target.value)}
         />
         <Input
           label={t(locale, 't10money.leadPhone')}
@@ -331,6 +357,8 @@ function LeadForm({ locale, onClose }: { locale: Locale; onClose: () => void }) 
           name="phone"
           type="tel"
           placeholder="+1 416 555 0100"
+          value={leadPhone}
+          onChange={(e) => setLeadPhone(e.target.value)}
         />
       </div>
 
@@ -340,11 +368,14 @@ function LeadForm({ locale, onClose }: { locale: Locale; onClose: () => void }) 
           name="email"
           type="email"
           placeholder="lead@example.com"
+          value={leadEmail}
+          onChange={(e) => setLeadEmail(e.target.value)}
         />
         <Select
           label={t(locale, 't10money.leadSource')}
           name="source"
-          defaultValue=""
+          value={leadSource}
+          onChange={(e) => setLeadSource(e.target.value)}
           options={[
             { value: '', label: t(locale, 't10money.leadSourceSelect') },
             ...LEAD_SOURCES.map((s) => ({ value: s.value, label: t(locale, s.labelKey) })),
@@ -358,6 +389,8 @@ function LeadForm({ locale, onClose }: { locale: Locale; onClose: () => void }) 
         name="details"
         rows={2}
         placeholder={t(locale, 't10money.leadDetailsPlaceholder')}
+        value={leadDetails}
+        onChange={(e) => setLeadDetails(e.target.value)}
       />
 
       {state?.error && (

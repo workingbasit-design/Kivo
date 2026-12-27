@@ -119,8 +119,11 @@ export async function approveProposal(_prev: unknown, formData: FormData) {
   }
 
   // ---- Atomic execution ----------------------------------------------
+  // Returned from the transaction for the post-commit lead.created
+  // webhook (2026-12-27 architect).
+  let createdLead: { businessId: string; leadId: string; name: string };
   try {
-    await unsafeUnscoped('agent:confirm:approve', (db) =>
+    createdLead = await unsafeUnscoped('agent:confirm:approve', (db) =>
       db.$transaction(async (tx) => {
         // Re-read inside the transaction and claim exactly one pending,
         // unexpired proposal. Concurrent approvals serialize here: the
@@ -209,9 +212,10 @@ export async function approveProposal(_prev: unknown, formData: FormData) {
         // fails, the transaction rolls back and the proposal stays
         // pending - we never report "approved" while the business got
         // nothing.
-        await tx.lead.create({
+        const leadName = p.customerName || p.customerEmail || 'Customer';
+        const lead = await tx.lead.create({
           data: {
-            name: p.customerName || p.customerEmail || 'Customer',
+            name: leadName,
             phone: p.customerPhone,
             email: p.customerEmail,
             details: `[${p.service}] ${p.description}`,
@@ -220,6 +224,7 @@ export async function approveProposal(_prev: unknown, formData: FormData) {
             businessId: p.businessId,
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
           },
+          select: { id: true },
         });
 
         await tx.agentProposal.update({
@@ -231,6 +236,8 @@ export async function approveProposal(_prev: unknown, formData: FormData) {
             decidedAt: new Date(),
           },
         });
+
+        return { businessId: p.businessId, leadId: lead.id, name: leadName };
       })
     );
   } catch (e) {
@@ -241,6 +248,28 @@ export async function approveProposal(_prev: unknown, formData: FormData) {
     // Anything else (e.g. the lead write failed): nothing was sent, the
     // proposal is still pending, and the human can retry.
     return { error: 'Could not send the request. Nothing was sent - please try again.' };
+  }
+
+  // Outgoing webhook: lead created (2026-12-27 architect: agent leads
+  // never fired lead.created). Post-commit, best-effort, payload shape
+  // identical to the leads action emit.
+  if (createdLead) {
+    try {
+      const { emitWebhookEvent } = await import('@/lib/webhooks');
+      await emitWebhookEvent(createdLead.businessId, 'lead.created', {
+        lead_id: createdLead.leadId,
+        name: createdLead.name,
+        source: 'Agent',
+        status: 'NEW',
+      });
+    } catch (err) {
+      const { logger } = await import('@/lib/logger');
+      logger.error('agent-confirm: lead.created webhook failed', {
+        businessId: createdLead.businessId,
+        leadId: createdLead.leadId,
+        error: err,
+      });
+    }
   }
 
   redirect(`/a/${token}`);

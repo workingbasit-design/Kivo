@@ -1338,6 +1338,13 @@ export async function portalQuoteDecisionByToken(
   signerName?: string,
   consent?: boolean
 ): Promise<PortalDecisionResult> {
+  // S10 (2026-12-27 architect): the TypeScript union is not a runtime
+  // guard. A crafted POST could pass any string and it was written
+  // straight into quote.status. Validate the enum before anything else.
+  if (decision !== 'APPROVED' && decision !== 'DECLINED') {
+    return { error: 'This link is invalid or has expired.' };
+  }
+
   const hit = await checkPortalLimit(await clientKey('portal-quote-token'));
   if (hit) return hit;
 
@@ -1377,27 +1384,18 @@ export async function portalQuoteDecisionByToken(
     }
   }
 
-  if (decision === 'APPROVED') {
-    // Scope the choice to this quote's own add-ons only; the token already
-    // proves the caller may act on this quote.
-    const chosen = [
-      ...new Set(
-        addonIds.filter(
-          (id) => typeof id === 'string' && id.length > 0 && id.length <= 64
-        )
-      ),
-    ];
-    await prisma.$transaction([
-      prisma.quoteAddon.updateMany({
-        where: { quoteId, id: { in: chosen } },
-        data: { selected: true },
-      }),
-      prisma.quoteAddon.updateMany({
-        where: { quoteId, id: { notIn: chosen } },
-        data: { selected: false },
-      }),
-    ]);
-  }
+  // Scope the choice to this quote's own add-ons only; the token already
+  // proves the caller may act on this quote.
+  const chosen =
+    decision === 'APPROVED'
+      ? [
+          ...new Set(
+            (Array.isArray(addonIds) ? addonIds : []).filter(
+              (id) => typeof id === 'string' && id.length > 0 && id.length <= 64
+            )
+          ),
+        ]
+      : [];
 
   const h = await headers();
   const rawIp =
@@ -1410,33 +1408,60 @@ export async function portalQuoteDecisionByToken(
   const salt = new Date().toISOString().slice(0, 10);
   const ipHash = createHash('sha256').update(`${salt}:${rawIp}`).digest('hex');
 
-  const updated = await prisma.quote.update({
-    where: { id: quoteId, businessId: resolved.rec.businessId },
-    data: { status: decision },
-    select: { status: true },
-  });
+  // S10: claim the transition atomically. The conditional updateMany
+  // only fires while the quote is still SENT, so an approve/decline
+  // race (or a double tap) has exactly one winner. Add-on flips, the
+  // e-signature and the portal event commit in the same transaction,
+  // and only for the winner: a loser flips nothing.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const claim = await tx.quote.updateMany({
+      where: { id: quoteId, businessId: resolved.rec.businessId, status: 'SENT' },
+      data: { status: decision },
+    });
+    if (claim.count === 0) return false;
 
-  // F1: Record e-signature and audit event.
-  if (decision === 'APPROVED') {
-    await prisma.quoteSignature.create({
+    if (decision === 'APPROVED') {
+      await tx.quoteAddon.updateMany({
+        where: { quoteId, id: { in: chosen } },
+        data: { selected: true },
+      });
+      await tx.quoteAddon.updateMany({
+        where: { quoteId, id: { notIn: chosen } },
+        data: { selected: false },
+      });
+      // F1: Record e-signature.
+      await tx.quoteSignature.create({
+        data: {
+          quoteId,
+          businessId: resolved.rec.businessId,
+          signerName: (signerName ?? '').trim(),
+          signerIpHash: ipHash,
+          userAgent,
+          consentedAt: new Date(),
+        },
+      });
+    }
+    await tx.portalEvent.create({
       data: {
-        quoteId,
         businessId: resolved.rec.businessId,
-        signerName: (signerName ?? '').trim(),
-        signerIpHash: ipHash,
-        userAgent,
-        consentedAt: new Date(),
+        shareTokenId: resolved.rec.id,
+        kind: decision === 'APPROVED' ? 'ACCEPT' : 'DECLINE',
+        meta: JSON.stringify({ ipHash, userAgent: userAgent?.slice(0, 200) }),
       },
     });
-  }
-  await prisma.portalEvent.create({
-    data: {
-      businessId: resolved.rec.businessId,
-      shareTokenId: resolved.rec.id,
-      kind: decision === 'APPROVED' ? 'ACCEPT' : 'DECLINE',
-      meta: JSON.stringify({ ipHash, userAgent: userAgent?.slice(0, 200) }),
-    },
+    return true;
   });
+
+  if (!claimed) {
+    const current = await prisma.quote.findFirst({
+      where: { id: quoteId, businessId: resolved.rec.businessId },
+      select: { status: true },
+    });
+    if (current?.status === 'APPROVED' || current?.status === 'DECLINED') {
+      return { error: 'This quote has already been responded to.', status: current.status };
+    }
+    return { error: 'This quote is not ready for approval yet.' };
+  }
 
   // F10: event-driven quote decision notification (flag + preferences checked inside).
   try {
@@ -1491,5 +1516,5 @@ export async function portalQuoteDecisionByToken(
   }
 
   revalidatePath(`/q/${token}`);
-  return { ok: true, status: updated.status };
+  return { ok: true, status: decision };
 }

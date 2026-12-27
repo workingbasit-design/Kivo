@@ -55,9 +55,15 @@ export default async function QuotePortalPage({
   const resolved = await resolveShareToken(token, 'QUOTE');
   if (!resolved.ok) return <PortalNotice variant="expired" />;
 
+  // S11 (2026-12-27 architect): a token row with a null quoteId must
+  // never reach the query. Passing `id: undefined` drops the id filter
+  // and findFirst would return the first quote of the business.
+  const quoteId = resolved.rec.quoteId;
+  if (!quoteId) return <PortalNotice variant="expired" />;
+
   const quote = await prisma.quote.findFirst({
     where: {
-      id: resolved.rec.quoteId ?? undefined,
+      id: quoteId,
       businessId: resolved.rec.businessId,
     },
     select: {

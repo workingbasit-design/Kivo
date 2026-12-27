@@ -145,19 +145,30 @@ export async function resetCustomerPassword(
   }
 
   const passwordHash = await hashCustomerPassword(parsed.data.password);
-  await prisma.$transaction([
-    prisma.customerUser.update({
+  // S9 (2026-12-27 architect): claim the token conditionally inside the
+  // transaction, mirroring the business reset. The token table has no
+  // businessId (not a tenant model), so the claim scopes by id +
+  // customerId + usedAt null; count 0 means another confirm won.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const claim = await tx.customerPasswordResetToken.updateMany({
+      where: { id: row.id, customerId: row.customerId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    if (claim.count === 0) return false;
+    await tx.customerUser.update({
       where: { id: row.customerId },
       data: { passwordHash },
-    }),
-    prisma.customerPasswordResetToken.update({
-      where: { id: row.id },
-      data: { usedAt: new Date() },
-    }),
+    });
     // Invalidate every session: the password change must log the customer
     // out everywhere, including any attacker-held session.
-    prisma.customerSession.deleteMany({ where: { customerId: row.customerId } }),
-  ]);
+    await tx.customerSession.deleteMany({ where: { customerId: row.customerId } });
+    return true;
+  });
+  if (!claimed) {
+    return {
+      error: 'This reset link is invalid or has expired. Please request a new one.',
+    };
+  }
 
   return { ok: true };
 }

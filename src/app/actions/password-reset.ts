@@ -145,19 +145,31 @@ export async function resetPassword(
   }
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
-  await prisma.$transaction([
-    prisma.user.update({
+  // S9 (2026-12-27 architect): claim the token conditionally inside the
+  // transaction. The old check-then-unconditional usedAt let two
+  // concurrent confirms both succeed, last password winning. The token
+  // table has no businessId (not a tenant model), so the claim scopes
+  // by id + userId + usedAt null; count 0 means another confirm won.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const claim = await tx.passwordResetToken.updateMany({
+      where: { id: row.id, userId: row.userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    if (claim.count === 0) return false;
+    await tx.user.update({
       where: { id: row.userId },
       data: { passwordHash },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: row.id },
-      data: { usedAt: new Date() },
-    }),
+    });
     // Invalidate every session: the password change must log the user out
     // everywhere, including any attacker-held session.
-    prisma.session.deleteMany({ where: { userId: row.userId } }),
-  ]);
+    await tx.session.deleteMany({ where: { userId: row.userId } });
+    return true;
+  });
+  if (!claimed) {
+    return {
+      error: 'This reset link is invalid or has expired. Please request a new one.',
+    };
+  }
 
   // F1b: the reset ran against the token's userId (no session exists at
   // this point). A missing membership means there is no business to scope

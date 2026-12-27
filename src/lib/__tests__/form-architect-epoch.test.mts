@@ -346,3 +346,44 @@ test('F26 residual customer forgot-password: email controlled', () => {
   const src = read('app/customer/forgot-password/form.tsx');
   assertControlled(src, 'name="email"');
 });
+
+/**
+ * Architect batch 2026-12-27 (legA 5C, legB live repro): F15 lead
+ * create wiped name/phone/email on an invalid-phone error; F22
+ * register wiped name/business/email on a short-password error.
+ * Same controlled-field pattern as F13/F16; passwords keep wiping.
+ */
+
+test('F15 LeadForm: every field controlled incl source kit Select, clear on success', () => {
+  const src = read('app/(app)/leads/leads-client.tsx');
+  for (const name of ['name', 'phone', 'email', 'source', 'details']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assert.doesNotMatch(src, /defaultValue=""/, 'source select must not be uncontrolled');
+  // The form stays mounted after a save, so the wrapper clears the
+  // controlled fields on success (the old reset did this) and leaves
+  // them untouched on error.
+  const wrapperAt = src.indexOf('await createLead(prev, formData)');
+  assert.ok(wrapperAt !== -1, 'createLead wrapper present');
+  const clearAt = src.indexOf("setLeadName('')", wrapperAt);
+  assert.ok(clearAt > wrapperAt, 'fields clear after the action returns ok');
+  assert.match(src, /if \(result\?\.ok\) \{/);
+});
+
+test('F22 register: name/business/email controlled, password wipes', () => {
+  const src = read('app/(auth)/register/page.tsx');
+  for (const name of ['name', 'businessName', 'email']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  const password = jsxBlock(src, 'name="password"');
+  assert.doesNotMatch(password, /value=\{|defaultValue/, 'password stays uncontrolled');
+});
+
+test('F22 customer signup: name/email/phone/city controlled, password wipes', () => {
+  const src = read('app/customer/signup/form.tsx');
+  for (const name of ['name', 'email', 'phone', 'city']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  const password = jsxBlock(src, 'name="password"');
+  assert.doesNotMatch(password, /value=\{|defaultValue/, 'password stays uncontrolled');
+});

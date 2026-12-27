@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import { isStopText, isHelpText, normalizeInboundText } from '@/lib/messaging/consent';
 import { monthKeyInTimezone, quotaAllows } from '@/lib/messaging/quota';
 import { sendWhatsAppText } from '@/lib/messaging/providers';
+import { decryptSecret } from '@/lib/messaging/crypto';
 import { unsafeUnscoped } from '@/lib/tenant-guard';
 
 /**
@@ -210,8 +211,20 @@ export async function POST(req: Request) {
         if (!quotaAllows(quota.whatsappCount, limit)) continue; // quota exhausted: stay silent
         if (!connection.waAccessToken) continue;
 
+        // S13 (2026-12-27 architect): the stored token is encrypted at
+        // rest. Passing it raw made every STOP/HELP confirming reply
+        // fail auth silently. Decrypt exactly as the messaging engine
+        // secretOf does, and stay silent when it cannot be decrypted.
+        let accessToken: string | null;
+        try {
+          accessToken = decryptSecret(connection.waAccessToken);
+        } catch {
+          accessToken = null;
+        }
+        if (!accessToken) continue;
+
         const sent = await sendWhatsAppText(
-          { phoneNumberId, accessToken: connection.waAccessToken },
+          { phoneNumberId, accessToken },
           fromDigits,
           reply
         );

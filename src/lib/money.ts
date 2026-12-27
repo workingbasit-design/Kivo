@@ -45,8 +45,15 @@ export function parseDecimal(raw: string | null | undefined): number {
 
 /** Convert dollars (float) to cents (BigInt). Use for all money writes. */
 export function dollarsToCents(dollars: number | null | undefined): bigint | null {
-  if (dollars === null || dollars === undefined || Number.isNaN(dollars)) return null;
-  return BigInt(Math.round(dollars * 100));
+  // M6 (2026-12-27 architect): Infinity slipped past the old NaN-only
+  // guard and BigInt(Infinity) threw a 500 on credit/deposit/discount
+  // writes. A finite-but-huge input (1e308) overflows when scaled to
+  // cents, so the scaled value is checked too. Null matches the
+  // existing NaN behaviour at every call site.
+  if (dollars === null || dollars === undefined || !Number.isFinite(dollars)) return null;
+  const cents = Math.round(dollars * 100);
+  if (!Number.isFinite(cents)) return null;
+  return BigInt(cents);
 }
 
 /** Convert cents (BigInt) to dollars (number). Use for calculations needing float. */

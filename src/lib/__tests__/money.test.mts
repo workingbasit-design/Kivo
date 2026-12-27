@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatMoney, normalizeCurrency, currencySymbol, currencyLabel, parseDecimal } from '../money.ts';
+import { formatMoney, normalizeCurrency, currencySymbol, currencyLabel, parseDecimal, dollarsToCents } from '../money.ts';
 
 test('CAD en formatting', () => {
   assert.equal(formatMoney(149, 'CAD', 'en'), '$149.00');
@@ -38,4 +38,19 @@ test('parseDecimal accepts fr-CA comma decimals, rejects junk', () => {
   assert.ok(Number.isNaN(parseDecimal('abc')));
   assert.ok(Number.isNaN(parseDecimal('1,2,3')));
   assert.ok(Number.isNaN(parseDecimal(null)));
+});
+
+test('M6 dollarsToCents: Infinity, NaN and overflow return null, never throw', () => {
+  // 2026-12-27 architect: Infinity slipped past the NaN-only guard and
+  // BigInt(Infinity) 500ed credit/deposit/discount writes. A finite
+  // 1e308 overflows when scaled to cents and must also return null.
+  assert.equal(dollarsToCents(Infinity), null);
+  assert.equal(dollarsToCents(-Infinity), null);
+  assert.equal(dollarsToCents(NaN), null);
+  assert.equal(dollarsToCents(1e308), null);
+  assert.equal(dollarsToCents(null), null);
+  assert.equal(dollarsToCents(undefined), null);
+  assert.equal(dollarsToCents(12.5), 1250n);
+  assert.equal(dollarsToCents(0), 0n);
+  assert.equal(dollarsToCents(-3.456), -346n);
 });

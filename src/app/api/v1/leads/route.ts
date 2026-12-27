@@ -2,15 +2,19 @@
  * GET /api/v1/leads - list leads (tenant-scoped, read-only).
  *
  * Auth: Authorization: Bearer <api key> with the `read` scope.
- * Optional ?status=NEW|CONTACTED|CONVERTED|EXPIRED and ?limit=1..100.
- * Errors are always JSON: { error: string }.
+ * Optional ?status=NEW|CONTACTED|CONVERTED|DECLINED|EXPIRED and
+ * ?limit=1..100. Errors are always JSON: { error: string }.
  */
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
 import { parseV1Limit, parseV1Status } from '@/lib/v1-read';
+import { LEAD_STATUSES as LEAD_WRITE_STATUSES } from '@/lib/validations';
 
-const LEAD_STATUSES = ['NEW', 'CONTACTED', 'CONVERTED', 'EXPIRED'] as const;
+// Derived, never hand-copied (2026-12-27 architect): the hand list
+// omitted DECLINED, so declined leads were unfilterable. EXPIRED is
+// set by the lead-expiry sweep, not the write schema, so it is added.
+const LEAD_STATUSES = [...LEAD_WRITE_STATUSES, 'EXPIRED'] as const;
 
 const select = {
   id: true,

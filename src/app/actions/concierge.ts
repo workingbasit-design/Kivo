@@ -156,10 +156,12 @@ export async function sendConciergeRequests(input: {
           requestIds: existing.requestIds,
           businessNames: eligible.map((b) => b.name),
           replayed: true as const,
+          createdLeads: [] as Array<{ businessId: string; leadId: string }>,
         };
       }
 
       const requestIds: string[] = [];
+      const createdLeads: Array<{ businessId: string; leadId: string }> = [];
       for (const biz of eligible) {
         const qr = await tx.quoteRequest.create({
           data: {
@@ -174,7 +176,7 @@ export async function sendConciergeRequests(input: {
           select: { id: true },
         });
         requestIds.push(qr.id);
-        await tx.lead.create({
+        const lead = await tx.lead.create({
           data: {
             name,
             phone,
@@ -185,7 +187,9 @@ export async function sendConciergeRequests(input: {
             businessId: biz.id,
             expiresAt: leadExpiryDate(),
           },
+          select: { id: true },
         });
+        createdLeads.push({ businessId: biz.id, leadId: lead.id });
       }
 
       await tx.conciergeSend.create({
@@ -198,10 +202,40 @@ export async function sendConciergeRequests(input: {
         },
       });
 
-      return { requestIds, businessNames: eligible.map((b) => b.name), replayed: false as const };
+      return {
+        requestIds,
+        businessNames: eligible.map((b) => b.name),
+        replayed: false as const,
+        createdLeads,
+      };
     });
 
-    return { ok: true, ...result };
+    // Outgoing webhook: lead created, one per pro (2026-12-27
+    // architect: concierge leads never fired lead.created, so
+    // subscribers silently missed them). Post-commit, best-effort,
+    // payload shape identical to the leads action emit. A replay
+    // created nothing, so it emits nothing.
+    const { createdLeads, ...sendResult } = result;
+    for (const created of createdLeads) {
+      try {
+        const { emitWebhookEvent } = await import('@/lib/webhooks');
+        await emitWebhookEvent(created.businessId, 'lead.created', {
+          lead_id: created.leadId,
+          name,
+          source: 'Concierge',
+          status: 'NEW',
+        });
+      } catch (err) {
+        const { logger } = await import('@/lib/logger');
+        logger.error('concierge: lead.created webhook failed', {
+          businessId: created.businessId,
+          leadId: created.leadId,
+          error: err,
+        });
+      }
+    }
+
+    return { ok: true, ...sendResult };
   } catch (e) {
     // Concurrent double-tap: the loser hits the unique constraint and
     // resolves to the winner's send instead of erroring.

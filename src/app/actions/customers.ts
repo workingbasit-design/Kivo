@@ -194,7 +194,7 @@ export async function archiveCustomer(
 
   const existing = await prisma.customer.findFirst({
     where: { id, businessId },
-    select: { id: true, archivedAt: true },
+    select: { id: true, name: true, archivedAt: true },
   });
   if (!existing) return { error: 'Customer not found.' };
   if (existing.archivedAt) return { error: 'Customer is already archived.' };
@@ -203,6 +203,19 @@ export async function archiveCustomer(
     where: { id, businessId },
     data: { archivedAt: new Date() },
   });
+
+  // Outgoing webhook: customer updated (2026-12-27 architect: archive
+  // and restore never emitted, so subscribers kept a stale roster).
+  // Best-effort, payload shape identical to the update emit.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'customer.updated', {
+      customer_id: id,
+      name: existing.name,
+    });
+  } catch (err) {
+    logger.error('customers: customer.updated webhook failed', { businessId, customerId: id, error: err });
+  }
 
   revalidatePath('/customers');
   return { ok: true };
@@ -222,7 +235,7 @@ export async function unarchiveCustomer(
 
   const existing = await prisma.customer.findFirst({
     where: { id, businessId },
-    select: { id: true, archivedAt: true },
+    select: { id: true, name: true, archivedAt: true },
   });
   if (!existing) return { error: 'Customer not found.' };
   if (!existing.archivedAt) return { error: 'Customer is not archived.' };
@@ -231,6 +244,18 @@ export async function unarchiveCustomer(
     where: { id, businessId },
     data: { archivedAt: null },
   });
+
+  // Outgoing webhook: customer updated (2026-12-27 architect, see
+  // archiveCustomer). Best-effort.
+  try {
+    const { emitWebhookEvent } = await import('@/lib/webhooks');
+    await emitWebhookEvent(businessId, 'customer.updated', {
+      customer_id: id,
+      name: existing.name,
+    });
+  } catch (err) {
+    logger.error('customers: customer.updated webhook failed', { businessId, customerId: id, error: err });
+  }
 
   revalidatePath('/customers');
   return { ok: true };

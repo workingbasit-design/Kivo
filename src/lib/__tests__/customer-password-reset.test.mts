@@ -128,3 +128,28 @@ test('confirm: garbage token and short password are rejected', async () => {
   );
   assert.match(short.error ?? '', /invalid/);
 });
+
+test('S9 confirm: a second confirm after success loses the claim', async () => {
+  stub.resetAuthStub();
+  stub.setTestIp('10.20.0.7');
+  stub.setCustomerUser({ ...CUSTOMER, passwordHash: 'old-hash' });
+  const raw = newResetToken();
+  stub.__customerResetTokens.set(hashResetToken(raw), {
+    id: 'crt-test-3',
+    customerId: CUSTOMER.id,
+    tokenHash: hashResetToken(raw),
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    usedAt: null,
+    createdAt: new Date(),
+  });
+  const first = await resetCustomerPassword(
+    {},
+    fd({ token: raw, password: 'ResetTest-9f3kL8qZ2wX7!' }),
+  );
+  assert.deepEqual(first, { ok: true });
+  const second = await resetCustomerPassword(
+    {},
+    fd({ token: raw, password: 'OtherPass-9f3kL8qZ2wX7!' }),
+  );
+  assert.match(second.error ?? '', /invalid or has expired/);
+});

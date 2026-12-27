@@ -96,7 +96,9 @@ export async function sendQuoteRequest(_prev: unknown, formData: FormData) {
     const { emitWebhookEvent } = await import('@/lib/webhooks');
     await emitWebhookEvent(business.id, 'lead.created', {
       lead_id: quoteRequest.leadId,
-      name: customer.name || customer.email,
+      // Never fall back to the email address in a third-party payload
+      // (2026-12-27 architect PII): a missing name sends null.
+      name: customer.name ?? null,
       source: 'Directory',
       status: 'NEW',
     });
