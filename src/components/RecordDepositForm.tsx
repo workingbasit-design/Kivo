@@ -21,11 +21,27 @@ export default function RecordDepositForm({
   locale: Locale;
   maxAmount: number;
 }) {
+  const [open, setOpen] = useState(false);
+  // F18 (2026-12-28): amount/provider/note controlled. An error
+  // return (amount 0, over the total) wiped amount and note and
+  // silently reverted the provider select to the placeholder.
+  const [amount, setAmount] = useState('');
+  const [provider, setProvider] = useState('');
+  const [note, setNote] = useState('');
   const [state, formAction, isPending] = useActionState<ActionResult, FormData>(
-    recordQuoteDeposit,
+    async (prev, formData) => {
+      const result = await recordQuoteDeposit(prev, formData);
+      // Success clears for the next entry (the old form reset did);
+      // an error leaves every typed value in place.
+      if (result?.ok) {
+        setAmount('');
+        setProvider('');
+        setNote('');
+      }
+      return result;
+    },
     {}
   );
-  const [open, setOpen] = useState(false);
 
   const providers = [
     { value: 'INTERAC', label: t(locale, 'quoteItems.deposit.interac') },
@@ -52,6 +68,8 @@ export default function RecordDepositForm({
             <Input
               label={t(locale, 'quoteItems.deposit.amount')}
               name="amount"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
               type="text"
               inputMode="decimal"
               pattern="[0-9]*\.?[0-9]*"
@@ -61,8 +79,9 @@ export default function RecordDepositForm({
             <Select
               label={t(locale, 'quoteItems.deposit.provider')}
               name="provider"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
               required
-              defaultValue=""
               options={[
                 { value: '', label: t(locale, 'quoteItems.deposit.provider'), disabled: true },
                 ...providers.map((p) => ({ value: p.value, label: p.label })),
@@ -72,6 +91,8 @@ export default function RecordDepositForm({
           <Input
             label={t(locale, 'quoteItems.deposit.note')}
             name="note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
             maxLength={500}
           />
           <p className="text-[11px] text-ink-2">

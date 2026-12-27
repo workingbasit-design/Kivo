@@ -38,7 +38,7 @@ function read(rel: string): string {
 function jsxBlock(src: string, needle: string): string {
   const i = src.indexOf(needle);
   assert.ok(i !== -1, `needle not found: ${needle}`);
-  const starts = ['<Select', '<Input', '<Textarea', '<input']
+  const starts = ['<Select', '<Input', '<Textarea', '<input', '<DateField', '<AddressAutocomplete']
     .map((tag) => src.lastIndexOf(tag, i))
     .filter((n) => n !== -1);
   assert.ok(starts.length > 0, `no JSX tag before: ${needle}`);
@@ -386,4 +386,95 @@ test('F22 customer signup: name/email/phone/city controlled, password wipes', ()
   }
   const password = jsxBlock(src, 'name="password"');
   assert.doesNotMatch(password, /value=\{|defaultValue/, 'password stays uncontrolled');
+});
+
+/**
+ * End-user batch 2026-12-28 (legB forms probes): F17 public booking
+ * wiped name/phone/notes on a bad phone, F11 booking settings wiped
+ * headline/intro and reverted enabled on a taken slug, F20 job
+ * expenses wiped and reverted category (plus a raw i18n key), F18
+ * deposit forms wiped amounts/note and reverted provider, F14
+ * messaging wiped non-secret connect fields on a provider reject,
+ * F9 residual invoice date/notes. Same controlled pattern; secrets
+ * keep wiping.
+ */
+
+test('F17 BookingForm: name/phone/address/service/notes controlled', () => {
+  const src = read('components/BookingForm.tsx');
+  for (const name of ['name', 'phone', 'address', 'serviceId', 'notes']) {
+    assertControlled(src, `name="${name}"`);
+  }
+});
+
+test('F11 BookingSettingsForm: headline/intro controlled, enabled/services epoch checkboxes', () => {
+  const src = read('components/BookingSettingsForm.tsx');
+  assertControlled(src, 'name="headline"');
+  assertControlled(src, 'name="intro"');
+  assertEpochControlled(src, 'name="enabled"', 'checkboxEpoch', 'checked');
+  assertEpochControlled(src, 'name="bookableServiceIds"', 'checkboxEpoch', 'checked');
+  assert.doesNotMatch(src, /defaultChecked|defaultValue=\{initial/);
+  assertBumpAfterAwait(
+    src,
+    'await saveBookingSettings(prev, formData)',
+    'setCheckboxEpoch'
+  );
+});
+
+test('F20 JobExpenses: fields controlled, category is the kit Select', () => {
+  const src = read('components/JobExpenses.tsx');
+  for (const name of ['description', 'amount', 'category', 'spentAt']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assert.doesNotMatch(src, /<select[\s>]/, 'raw category select reverted silently');
+  assert.doesNotMatch(src, /defaultValue/);
+  // Success clears the controlled fields; an error return leaves them.
+  assert.match(src, /setDescription\(''\)/);
+  assert.match(src, /setCategory\('MATERIALS'\)/);
+});
+
+test('F18 QuoteForm deposit amount controlled', () => {
+  const src = read('app/(app)/quotes/new/QuoteForm.tsx');
+  assertControlled(src, 'name="depositAmount"');
+});
+
+test('F18 QuoteDepositCard: target and record amount/provider/note controlled', () => {
+  const src = read('components/QuoteDepositCard.tsx');
+  for (const name of ['depositAmount', 'amount', 'provider', 'note']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assert.doesNotMatch(src, /defaultValue/);
+});
+
+test('F18 RecordDepositForm: amount/provider/note controlled, clear on success', () => {
+  const src = read('components/RecordDepositForm.tsx');
+  for (const name of ['amount', 'provider', 'note']) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assert.doesNotMatch(src, /defaultValue/);
+  const wrapperAt = src.indexOf('await recordQuoteDeposit(prev, formData)');
+  assert.ok(wrapperAt !== -1, 'recordQuoteDeposit wrapper present');
+  assert.ok(src.indexOf("setAmount('')", wrapperAt) > wrapperAt);
+});
+
+test('F14 MessagingSettingsClient: non-secrets controlled, secrets keep wiping', () => {
+  const src = read('components/MessagingSettingsClient.tsx');
+  for (const name of [
+    'phoneNumberId',
+    'displayNumber',
+    'businessAccountId',
+    'fromName',
+    'fromAddress',
+  ]) {
+    assertControlled(src, `name="${name}"`);
+  }
+  for (const secret of ['accessToken', 'apiKey']) {
+    const block = jsxBlock(src, `name="${secret}"`);
+    assert.doesNotMatch(block, /value=\{|defaultValue/, `${secret} stays uncontrolled`);
+  }
+});
+
+test('F9 residual InvoiceForm: date and notes controlled', () => {
+  const src = read('app/(app)/invoices/new/InvoiceForm.tsx');
+  assertControlled(src, 'name="date"');
+  assertControlled(src, 'name="notes"');
 });

@@ -58,6 +58,15 @@ export default function QuoteDepositCard({
   locale: Locale;
 }) {
   const [showRecord, setShowRecord] = useState(false);
+  // F18 (2026-12-28): target and record fields controlled. An error
+  // return (target over the quote total, record amount 0) wiped the
+  // amounts and note and silently reverted the provider select.
+  const [targetAmount, setTargetAmount] = useState(
+    depositAmount != null && depositAmount > 0 ? depositAmount.toFixed(2) : ''
+  );
+  const [recAmount, setRecAmount] = useState('');
+  const [recProvider, setRecProvider] = useState('');
+  const [recNote, setRecNote] = useState('');
   // B10.4 double-submit protection: both submit buttons disable while pending.
   const [amtState, amtAction, amtPending] = useActionState(setQuoteDepositAction, {});
   // Wrap so the record form closes on success in the submission handler
@@ -65,7 +74,12 @@ export default function QuoteDepositCard({
   const [recState, recAction, recPending] = useActionState(
     async (prev: ActionResult, formData: FormData) => {
       const result = await recordManualQuoteDepositAction(prev, formData);
-      if (result?.ok) setShowRecord(false);
+      if (result?.ok) {
+        setShowRecord(false);
+        setRecAmount('');
+        setRecProvider('');
+        setRecNote('');
+      }
       return result;
     },
     {}
@@ -145,10 +159,11 @@ export default function QuoteDepositCard({
         <Input
           label={t(locale, 'payments.depositRequired')}
           name="depositAmount"
+          value={targetAmount}
+          onChange={(e) => setTargetAmount(e.target.value)}
           type="text"
           inputMode="decimal"
           pattern="[0-9]*\.?[0-9]*"
-          defaultValue={target > 0 ? target.toFixed(2) : ''}
           placeholder="0.00"
           className="w-36"
         />
@@ -194,6 +209,8 @@ export default function QuoteDepositCard({
             <Input
               label={t(locale, 'payments.colAmount')}
               name="amount"
+              value={recAmount}
+              onChange={(e) => setRecAmount(e.target.value)}
               type="text"
               inputMode="decimal"
               pattern="[0-9]*\.?[0-9]*"
@@ -202,8 +219,9 @@ export default function QuoteDepositCard({
             <Select
               label={t(locale, 'payments.colMethod')}
               name="provider"
+              value={recProvider}
+              onChange={(e) => setRecProvider(e.target.value)}
               required
-              defaultValue=""
               options={[
                 { value: '', label: t(locale, 'payments.chooseMethod'), disabled: true },
                 { value: 'INTERAC', label: t(locale, 'payments.methodInterac') },
@@ -215,6 +233,8 @@ export default function QuoteDepositCard({
           <Input
             label={t(locale, 'payments.noteOptional')}
             name="note"
+            value={recNote}
+            onChange={(e) => setRecNote(e.target.value)}
             maxLength={120}
           />
           {recState.error && <p className="text-xs font-semibold text-danger">{recState.error}</p>}

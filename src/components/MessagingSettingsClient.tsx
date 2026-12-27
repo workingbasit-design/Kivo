@@ -113,6 +113,15 @@ export default function MessagingSettingsClient({
   const [running, startRun] = useTransition();
   const [report, setReport] = useState<Awaited<ReturnType<typeof previewMessagingAction>>['report'] | null>(null);
   const [reportKind, setReportKind] = useState<'preview' | 'run' | null>(null);
+  // F14 (2026-12-28): non-secret connect fields controlled, so a
+  // provider reject (Meta/Resend) cannot wipe them via the form
+  // reset. The secrets (accessToken, apiKey) stay uncontrolled on
+  // purpose: an error return must keep clearing them.
+  const [phoneNumberId, setPhoneNumberId] = useState('');
+  const [displayNumber, setDisplayNumber] = useState('');
+  const [businessAccountId, setBusinessAccountId] = useState('');
+  const [fromName, setFromName] = useState('');
+  const [fromAddress, setFromAddress] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [confirming, setConfirming] = useState<
@@ -259,6 +268,8 @@ export default function MessagingSettingsClient({
             <Input
               label={t(locale, 'messaging.phoneNumberId')}
               name="phoneNumberId"
+              value={phoneNumberId}
+              onChange={(e) => setPhoneNumberId(e.target.value)}
               required
               placeholder="123456789012345"
             />
@@ -290,11 +301,15 @@ export default function MessagingSettingsClient({
               <Input
                 label={t(locale, 'messaging.displayNumber')}
                 name="displayNumber"
+                value={displayNumber}
+                onChange={(e) => setDisplayNumber(e.target.value)}
                 placeholder="+1 416-555-0123"
               />
               <Input
                 label={t(locale, 'messaging.businessAccountId')}
                 name="businessAccountId"
+                value={businessAccountId}
+                onChange={(e) => setBusinessAccountId(e.target.value)}
               />
             </div>
             {waState.error && <p className="text-xs font-semibold text-danger">{waState.error}</p>}
@@ -333,11 +348,15 @@ export default function MessagingSettingsClient({
               <Input
                 label={t(locale, 'messaging.fromName')}
                 name="fromName"
+                value={fromName}
+                onChange={(e) => setFromName(e.target.value)}
                 placeholder="Acme Plumbing"
               />
               <Input
                 label={t(locale, 'messaging.fromAddress')}
                 name="fromAddress"
+                value={fromAddress}
+                onChange={(e) => setFromAddress(e.target.value)}
                 required
                 type="email"
                 placeholder="hello@acme.ca"

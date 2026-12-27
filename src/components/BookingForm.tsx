@@ -44,6 +44,17 @@ export default function BookingForm({
   // the server creates exactly one customer + one job for it.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
+  // F17 (2026-12-28): every customer-typed field is controlled. React
+  // resets the form element when the action returns, so uncontrolled
+  // name/phone/notes wiped on any server error (a typo'd phone lost
+  // the whole request) and the service select reverted to General.
+  // Date and slot were already state; address joins them so the
+  // hidden field can never desync from what the customer sees.
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [serviceId, setServiceId] = useState('');
+  const [notes, setNotes] = useState('');
   const [date, setDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -150,6 +161,8 @@ export default function BookingForm({
         <Input
           label={L('t10money.bookingFormYourName')}
           name="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
           required
           minLength={2}
           maxLength={100}
@@ -159,6 +172,8 @@ export default function BookingForm({
         <Input
           label={L('t10money.bookingFormPhone')}
           name="phone"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
           required
           maxLength={25}
           placeholder={L('t10money.bookingFormPhonePlaceholder')}
@@ -169,7 +184,7 @@ export default function BookingForm({
 
       <div className="field">
         <span>{L('t10money.bookingFormAddress')}</span>
-        <AddressAutocomplete name="address" rows={2} maxLength={500} placeholder={L('t10money.bookingFormAddressPlaceholder')} className="input" />
+        <AddressAutocomplete name="address" value={address} onChange={setAddress} rows={2} maxLength={500} placeholder={L('t10money.bookingFormAddressPlaceholder')} className="input" />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -185,7 +200,8 @@ export default function BookingForm({
         <Select
           label={L('t10money.bookingFormService')}
           name="serviceId"
-          defaultValue=""
+          value={serviceId}
+          onChange={(e) => setServiceId(e.target.value)}
           options={[
             { value: '', label: L('t10money.bookingFormGeneral') },
             ...services.map((s) => ({
@@ -266,6 +282,8 @@ export default function BookingForm({
       <Textarea
         label={L('t10money.bookingFormNotes')}
         name="notes"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
         rows={2}
         maxLength={1000}
         placeholder={L('t10money.bookingFormNotesPlaceholder')}

@@ -79,6 +79,9 @@ export default function QuoteForm({
   const [title, setTitle] = useState(initialTemplate?.name ?? '');
   // Slice 5: same treatment for the validity date.
   const [validUntil, setValidUntil] = useState('');
+  // F18 (2026-12-28): deposit amount controlled, so a server error
+  // (deposit over the quote total) cannot wipe it via the form reset.
+  const [depositAmount, setDepositAmount] = useState('');
   const [appliedId, setAppliedId] = useState(initialTemplate?.id ?? '');
   const applied = templates.find((tpl) => tpl.id === appliedId) ?? null;
   // M2: an unregistered business starts (and stays) on the no-tax selection.
@@ -271,6 +274,8 @@ export default function QuoteForm({
           label={t(locale, 't10money.depositRequestLabel')}
           hint={t(locale, 't10money.depositRequestHint')}
           name="depositAmount"
+          value={depositAmount}
+          onChange={(e) => setDepositAmount(e.target.value)}
           type="text"
           inputMode="decimal"
           pattern="[0-9]*\.?[0-9]*"

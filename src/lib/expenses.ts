@@ -31,8 +31,10 @@ export type ExpenseFormValidation =
   | { ok: false; error: string };
 
 /**
- * Validate a standalone expense form. Returns i18n error keys on failure
- * (the caller maps them through t()).
+ * Validate a standalone expense form. Returns FULL i18n error keys on
+ * failure: callers pass errorKey straight to t(), and the strings live
+ * under jobops.errors, so a bare `errors.x` key rendered literally
+ * (2026-12-28 F20 audit, same class as the job-expense double prefix).
  */
 export function validateExpenseForm(raw: {
   description?: unknown;
@@ -43,28 +45,28 @@ export function validateExpenseForm(raw: {
   note?: unknown;
 }): ExpenseFormValidation {
   const description = String(raw.description ?? '').trim();
-  if (!description) return { ok: false, error: 'errors.expenseDescriptionRequired' };
+  if (!description) return { ok: false, error: 'jobops.errors.expenseDescriptionRequired' };
 
   const amount = Number(String(raw.amount ?? '').trim());
   if (!Number.isFinite(amount) || amount <= 0)
-    return { ok: false, error: 'errors.expenseAmountInvalid' };
+    return { ok: false, error: 'jobops.errors.expenseAmountInvalid' };
 
   const category = String(raw.category ?? '').trim().toUpperCase();
   if (!isExpenseCategory(category))
-    return { ok: false, error: 'errors.expenseCategoryInvalid' };
+    return { ok: false, error: 'jobops.errors.expenseCategoryInvalid' };
 
   const spentAt = String(raw.spentAt ?? '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(spentAt)) {
-    return { ok: false, error: 'errors.expenseDateInvalid' };
+    return { ok: false, error: 'jobops.errors.expenseDateInvalid' };
   }
   const d = new Date(spentAt + 'T00:00:00');
   if (Number.isNaN(d.getTime())) {
-    return { ok: false, error: 'errors.expenseDateInvalid' };
+    return { ok: false, error: 'jobops.errors.expenseDateInvalid' };
   }
   // Guard against overflow dates like 2026-13-99 (Date parses them leniently).
   const [y, m, day] = spentAt.split('-').map(Number);
   if (d.getFullYear() !== y || d.getMonth() + 1 !== m || d.getDate() !== day) {
-    return { ok: false, error: 'errors.expenseDateInvalid' };
+    return { ok: false, error: 'jobops.errors.expenseDateInvalid' };
   }
 
   const jobIdRaw = String(raw.jobId ?? '').trim();

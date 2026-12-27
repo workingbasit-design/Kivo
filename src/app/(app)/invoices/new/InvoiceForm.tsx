@@ -91,6 +91,10 @@ export default function InvoiceForm({
   // Selected customer drives the auto-fetched payment summary below the
   // select (2026-10-28): balance due, unpaid invoices, last payment.
   const [customerId, setCustomerId] = useState<string>(jobContext?.customerId ?? '');
+  // F9 residual (2026-12-28): date and notes controlled, so a server
+  // error cannot reset the date to today or wipe the notes.
+  const [invoiceDate, setInvoiceDate] = useState(() => toISODateLocal(new Date()));
+  const [notes, setNotes] = useState('');
   // 2026-11-05: submitting with no customer used to fail SILENTLY — the
   // Select was `required`, so native constraint validation blocked the
   // submit before the action ever ran (no toast, no inline error, and in
@@ -344,8 +348,9 @@ export default function InvoiceForm({
             <DateField
               label={t(locale, 'invoices.dateLabel')}
               name="date"
+              value={invoiceDate}
+              onChange={(e) => setInvoiceDate(e.target.value)}
               required
-              defaultValue={toISODateLocal(new Date())}
             />
           </div>
         </div>
@@ -353,6 +358,8 @@ export default function InvoiceForm({
           label={t(locale, 'invoices.notesOptional')}
           hint={t(locale, 'invoices.notesHint')}
           name="notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
           rows={2}
           maxLength={2000}
           placeholder={t(locale, 'invoices.notesPlaceholder')}

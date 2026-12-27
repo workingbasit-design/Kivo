@@ -133,7 +133,10 @@ export type ValidationResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: string };
 
-/** Shared expense-form validation used by the server action (error keys are i18n'd). */
+/** Shared expense-form validation used by the server action. Error keys
+ * are BARE names under jobops.errors: the jobops action's err() helper
+ * prefixes `jobops.errors.` before t(), so returning `errors.x` here
+ * rendered the raw key `jobops.errors.errors.x` (2026-12-28 F20). */
 export function validateExpenseInput(raw: {
   description?: unknown;
   amount?: unknown;
@@ -141,18 +144,18 @@ export function validateExpenseInput(raw: {
   spentAt?: unknown;
 }): ValidationResult<ValidExpense> {
   const description = String(raw.description ?? '').trim();
-  if (!description) return { ok: false, error: 'errors.expenseDescriptionRequired' };
+  if (!description) return { ok: false, error: 'expenseDescriptionRequired' };
 
   const amount = typeof raw.amount === 'number' ? raw.amount : Number(String(raw.amount ?? '').trim());
   if (!Number.isFinite(amount) || amount <= 0)
-    return { ok: false, error: 'errors.expenseAmountInvalid' };
+    return { ok: false, error: 'expenseAmountInvalid' };
 
   const category = String(raw.category ?? '').trim().toUpperCase();
-  if (!isExpenseCategory(category)) return { ok: false, error: 'errors.expenseCategoryInvalid' };
+  if (!isExpenseCategory(category)) return { ok: false, error: 'expenseCategoryInvalid' };
 
   const spentAtRaw = String(raw.spentAt ?? '').trim();
   const spentAt = parseDateLocal(spentAtRaw);
-  if (!spentAt) return { ok: false, error: 'errors.expenseDateInvalid' };
+  if (!spentAt) return { ok: false, error: 'expenseDateInvalid' };
 
   return { ok: true, data: { description, amount, category, spentAt } };
 }
@@ -174,15 +177,15 @@ export function parseHourlyRateInput(raw: unknown): ValidationResult<number | nu
   const s = String(raw ?? '').trim();
   if (!s) return { ok: true, data: null };
   const n = Number(s);
-  if (!Number.isFinite(n) || n < 0) return { ok: false, error: 'errors.rateInvalid' };
+  if (!Number.isFinite(n) || n < 0) return { ok: false, error: 'rateInvalid' };
   return { ok: true, data: Number(n.toFixed(2)) };
 }
 
 /** Validate a checklist item label (shared by template-apply and ad-hoc add). */
 export function validateChecklistLabel(raw: unknown): ValidationResult<string> {
   const label = String(raw ?? '').trim();
-  if (!label) return { ok: false, error: 'errors.itemLabelRequired' };
-  if (label.length > 200) return { ok: false, error: 'errors.itemLabelTooLong' };
+  if (!label) return { ok: false, error: 'itemLabelRequired' };
+  if (label.length > 200) return { ok: false, error: 'itemLabelTooLong' };
   return { ok: true, data: label };
 }
 

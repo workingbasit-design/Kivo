@@ -15,6 +15,12 @@ import {
   parseExpenseFilters,
 } from '@/lib/expenses.ts';
 import fragment from '../i18n/fragments/expenses.ts';
+import {
+  validateExpenseInput,
+  parseHourlyRateInput,
+  validateChecklistLabel,
+} from '../costing.ts';
+import { t, getDictionary, lookupDict } from '../i18n/index.ts';
 
 test('category allowlist accepts MATERIALS/TRAVEL/OTHER, rejects everything else', () => {
   for (const ok of EXPENSE_CATEGORIES) assert.equal(isExpenseCategory(ok), true, ok);
@@ -44,17 +50,17 @@ test('validateExpenseForm accepts a complete valid form', () => {
 test('validateExpenseForm rejects bad input with i18n error keys', () => {
   assert.deepEqual(validateExpenseForm({ description: '', amount: '5', category: 'MATERIALS', spentAt: '2026-10-12' }), {
     ok: false,
-    error: 'errors.expenseDescriptionRequired',
+    error: 'jobops.errors.expenseDescriptionRequired',
   });
   const zero = validateExpenseForm({ description: 'x', amount: '0', category: 'MATERIALS', spentAt: '2026-10-12' });
   assert.equal(zero.ok, false);
-  if (!zero.ok) assert.equal(zero.error, 'errors.expenseAmountInvalid');
+  if (!zero.ok) assert.equal(zero.error, 'jobops.errors.expenseAmountInvalid');
   const badCat = validateExpenseForm({ description: 'x', amount: '5', category: 'FOOD', spentAt: '2026-10-12' });
   assert.equal(badCat.ok, false);
-  if (!badCat.ok) assert.equal(badCat.error, 'errors.expenseCategoryInvalid');
+  if (!badCat.ok) assert.equal(badCat.error, 'jobops.errors.expenseCategoryInvalid');
   const badDate = validateExpenseForm({ description: 'x', amount: '5', category: 'OTHER', spentAt: '2026-13-99' });
   assert.equal(badDate.ok, false);
-  if (!badDate.ok) assert.equal(badDate.error, 'errors.expenseDateInvalid');
+  if (!badDate.ok) assert.equal(badDate.error, 'jobops.errors.expenseDateInvalid');
 });
 
 test('buildExpenseReceiptPathname sanitizes hostile input', () => {
@@ -114,4 +120,41 @@ test('expenses fragment has en/fr parity', () => {
   const frKeys = collectKeys((fragment as { fr: Record<string, unknown> }).fr);
   assert.deepEqual(frKeys, enKeys);
   assert.ok(enKeys.length > 30, `expected many keys, got ${enKeys.length}`);
+});
+
+test('expense error keys resolve in en and fr, no double errors segment (F20)', () => {
+  // validateExpenseForm keys go straight to t() in the client, so they
+  // must be full paths. The costing validators return bare names that
+  // the jobops action prefixes with jobops.errors. Both conventions
+  // must land on a real string in each locale, never the raw key
+  // (jobops.errors.errors.expenseAmountInvalid rendered literally).
+  const fullKeys = [
+    validateExpenseForm({ description: '', amount: '5', category: 'OTHER', spentAt: '2026-10-12' }),
+    validateExpenseForm({ description: 'x', amount: '0', category: 'OTHER', spentAt: '2026-10-12' }),
+    validateExpenseForm({ description: 'x', amount: '5', category: 'FOOD', spentAt: '2026-10-12' }),
+    validateExpenseForm({ description: 'x', amount: '5', category: 'OTHER', spentAt: 'bad' }),
+  ].map((r) => {
+    assert.equal(r.ok, false);
+    return r.ok ? '' : r.error;
+  });
+  const bareKeys = [
+    validateExpenseInput({ description: '', amount: 5, category: 'OTHER', spentAt: '2026-10-12' }),
+    validateExpenseInput({ description: 'x', amount: 0, category: 'OTHER', spentAt: '2026-10-12' }),
+    validateExpenseInput({ description: 'x', amount: 5, category: 'FOOD', spentAt: '2026-10-12' }),
+    validateExpenseInput({ description: 'x', amount: 5, category: 'OTHER', spentAt: 'bad' }),
+    parseHourlyRateInput('-1'),
+    validateChecklistLabel(''),
+    validateChecklistLabel('x'.repeat(201)),
+  ].map((r) => {
+    assert.equal(r.ok, false);
+    return r.ok ? '' : `jobops.errors.${r.error}`;
+  });
+  for (const key of [...fullKeys, ...bareKeys]) {
+    assert.ok(!key.includes('errors.errors'), `double errors segment: ${key}`);
+    for (const locale of ['en', 'fr'] as const) {
+      const hit = lookupDict(getDictionary(locale), key);
+      assert.ok(hit && hit !== key, `${locale} missing string for ${key}`);
+      assert.equal(t(locale, key), hit);
+    }
+  }
 });

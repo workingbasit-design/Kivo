@@ -8,7 +8,7 @@ import {
   deleteExpense,
   type JobOpsActionResult,
 } from '@/app/actions/jobops';
-import { Card } from '@/components/kit';
+import { Card, Select } from '@/components/kit';
 import { jInputClass, jPrimaryBtnClass } from '@/components/jobops-classes';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { formatMoney } from '@/lib/money';
@@ -152,13 +152,26 @@ function AddExpenseForm({ jobId, locale }: { jobId: string; locale: Locale }) {
     {}
   );
   const formRef = useRef<HTMLFormElement>(null);
-  const T = (k: string) => t(locale, `t10work.${k}`);
   const toastedFor = useRef<JobOpsActionResult | null>(null);
+  // F20 (2026-12-28): controlled fields. The post-action form reset
+  // wiped description and amount on any error and silently reverted
+  // the raw category select to MATERIALS. Category is now the kit
+  // Select, whose ref re-sync keeps the DOM on the chosen value.
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState<string>('MATERIALS');
+  const [spentAt, setSpentAt] = useState(() => toDateInputValue(new Date()));
 
   useEffect(() => {
     if (state?.ok && toastedFor.current !== state) {
       toastedFor.current = state;
       formRef.current?.reset();
+      // Clearing the controlled fields after a successful add, once
+      // per result (guarded by `toastedFor`). An error leaves them.
+      setDescription('');
+      setAmount('');
+      setCategory('MATERIALS');
+      setSpentAt(toDateInputValue(new Date()));
       toast.success(t(locale, 't10work.expenseAdded'));
     }
   }, [state, locale]);
@@ -173,6 +186,8 @@ function AddExpenseForm({ jobId, locale }: { jobId: string; locale: Locale }) {
           </label>
           <input
             name="description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             required
             maxLength={200}
             placeholder={t(locale, 'jobops.expenses.descriptionPlaceholder')}
@@ -185,6 +200,8 @@ function AddExpenseForm({ jobId, locale }: { jobId: string; locale: Locale }) {
           </label>
           <input
             name="amount"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
             type="text"
             inputMode="decimal"
             pattern="[0-9]*\.?[0-9]*"
@@ -194,23 +211,23 @@ function AddExpenseForm({ jobId, locale }: { jobId: string; locale: Locale }) {
           />
         </div>
         <div>
-          <label className="block text-[11px] font-bold text-graphite mb-1">
-            {t(locale, 'jobops.expenses.category')}
-          </label>
-          <select name="category" className={jInputClass} defaultValue="MATERIALS">
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {t(
-                  locale,
-                  c === 'TRAVEL'
-                    ? 'jobops.expenses.travel'
-                    : c === 'OTHER'
-                      ? 'jobops.expenses.other'
-                      : 'jobops.expenses.materials'
-                )}
-              </option>
-            ))}
-          </select>
+          <Select
+            label={t(locale, 'jobops.expenses.category')}
+            name="category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            options={CATEGORIES.map((c) => ({
+              value: c,
+              label: t(
+                locale,
+                c === 'TRAVEL'
+                  ? 'jobops.expenses.travel'
+                  : c === 'OTHER'
+                    ? 'jobops.expenses.other'
+                    : 'jobops.expenses.materials'
+              ),
+            }))}
+          />
         </div>
         <div>
           <label className="block text-[11px] font-bold text-graphite mb-1">
@@ -218,9 +235,10 @@ function AddExpenseForm({ jobId, locale }: { jobId: string; locale: Locale }) {
           </label>
           <input
             name="spentAt"
+            value={spentAt}
+            onChange={(e) => setSpentAt(e.target.value)}
             type="date"
             required
-            defaultValue={toDateInputValue(new Date())}
             className={jInputClass}
           />
         </div>

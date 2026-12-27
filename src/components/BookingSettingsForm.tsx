@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from 'react';
 import { Check, CheckCircle2, Copy, ExternalLink, Link2, AlertCircle } from '@/components/icons';
 import { toast } from 'sonner';
-import { saveBookingSettings } from '@/app/actions/booking';
+import { saveBookingSettings, type BookingResult } from '@/app/actions/booking';
 import { Button, Card, Input, Textarea } from '@/components/kit';
 import { slugify } from '@/lib/slug';
 import { useResolvedT } from '@/hooks/useResolvedLocale';
@@ -30,7 +30,26 @@ export default function BookingSettingsForm({
   services?: BookableServiceOption[];
 }) {
   const { t } = useResolvedT();
-  const [state, formAction, pending] = useActionState(saveBookingSettings, initialState);
+  // F11 (2026-12-28): headline/intro/enabled/services are controlled
+  // and the checkboxes carry an epoch key bumped on every action
+  // return. Uncontrolled, a taken-slug error wiped headline and intro
+  // and silently reverted the enabled toggle to its saved value, so
+  // the owner could believe booking was off while it stayed on.
+  const [enabled, setEnabled] = useState(initial?.enabled ?? true);
+  const [headline, setHeadline] = useState(initial?.headline ?? '');
+  const [intro, setIntro] = useState(initial?.intro ?? '');
+  const [bookableIds, setBookableIds] = useState<string[]>(() =>
+    services.filter((s) => s.selected).map((s) => s.id)
+  );
+  const [checkboxEpoch, setCheckboxEpoch] = useState(0);
+  const [state, formAction, pending] = useActionState(
+    async (prev: BookingResult, formData: FormData) => {
+      const result = await saveBookingSettings(prev, formData);
+      setCheckboxEpoch((n) => n + 1);
+      return result;
+    },
+    initialState
+  );
   const [slug, setSlug] = useState(initial?.slug ?? suggestedSlug);
   const [copied, setCopied] = useState(false);
   // 2026-11-09 deep test (F2): read the origin AFTER mount. A useState
@@ -75,8 +94,10 @@ export default function BookingSettingsForm({
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
+              key={`enabled-${checkboxEpoch}`}
               name="enabled"
-              defaultChecked={initial?.enabled ?? true}
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
               className="mt-1 w-5 h-5 rounded-md border-line-strong accent-ink shrink-0"
             />
             <span>
@@ -107,7 +128,8 @@ export default function BookingSettingsForm({
             label={t('t10misc.booking.headlineLabel')}
             hint={t('t10misc.booking.headlineHint')}
             name="headline"
-            defaultValue={initial?.headline ?? ''}
+            value={headline}
+            onChange={(e) => setHeadline(e.target.value)}
             maxLength={120}
             placeholder={t('t10misc.booking.headlinePlaceholder')}
           />
@@ -116,7 +138,8 @@ export default function BookingSettingsForm({
             label={t('t10misc.booking.introLabel')}
             hint={t('t10misc.booking.introHint')}
             name="intro"
-            defaultValue={initial?.intro ?? ''}
+            value={intro}
+            onChange={(e) => setIntro(e.target.value)}
             rows={3}
             maxLength={1000}
             placeholder={t('t10misc.booking.introPlaceholder')}
@@ -142,9 +165,17 @@ export default function BookingSettingsForm({
                   >
                     <input
                       type="checkbox"
+                      key={`${svc.id}-${checkboxEpoch}`}
                       name="bookableServiceIds"
                       value={svc.id}
-                      defaultChecked={svc.selected}
+                      checked={bookableIds.includes(svc.id)}
+                      onChange={(e) =>
+                        setBookableIds((ids) =>
+                          e.target.checked
+                            ? [...ids, svc.id]
+                            : ids.filter((id) => id !== svc.id)
+                        )
+                      }
                       className="mt-0.5 w-5 h-5 rounded-md border-line-strong accent-ink shrink-0"
                     />
                     <span className="text-sm text-ink">{svc.name}</span>
