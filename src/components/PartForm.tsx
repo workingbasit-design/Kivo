@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { t, type Locale } from '@/lib/i18n';
 import { Button, Input, Textarea } from '@/components/kit';
@@ -41,6 +41,22 @@ export default function PartForm({
 
   const [state, formAction, pending] = useActionState(action, initialState);
 
+  // F23 (2026-12-27 live verify): uncontrolled fields wiped on a
+  // cap/validation error return (React resets the form element when
+  // the action returns). Controlled state survives, so fixing the
+  // one bad field never costs the rest of the typing.
+  const [name, setName] = useState(existing?.name ?? '');
+  const [sku, setSku] = useState(existing?.sku ?? '');
+  const [unit, setUnit] = useState(existing?.unit ?? '');
+  const [quantity, setQuantity] = useState(String(existing?.quantity ?? 0));
+  const [reorderPoint, setReorderPoint] = useState(
+    existing?.reorderPoint != null ? String(existing.reorderPoint) : ''
+  );
+  const [unitCost, setUnitCost] = useState(
+    existing?.unitCost != null ? String(existing.unitCost) : ''
+  );
+  const [notes, setNotes] = useState(existing?.notes ?? '');
+
   return (
     <form action={formAction} className="space-y-4">
       <Input
@@ -48,7 +64,8 @@ export default function PartForm({
         name="name"
         required
         maxLength={100}
-        defaultValue={existing?.name ?? ''}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
         placeholder={T('namePlaceholder')}
       />
 
@@ -57,13 +74,15 @@ export default function PartForm({
           label={T('sku')}
           name="sku"
           maxLength={50}
-          defaultValue={existing?.sku ?? ''}
+          value={sku}
+          onChange={(e) => setSku(e.target.value)}
         />
         <Input
           label={T('unit')}
           name="unit"
           maxLength={20}
-          defaultValue={existing?.unit ?? ''}
+          value={unit}
+          onChange={(e) => setUnit(e.target.value)}
           placeholder={T('unitPlaceholder')}
         />
       </div>
@@ -75,7 +94,8 @@ export default function PartForm({
           type="number"
           min={0}
           step="any"
-          defaultValue={existing?.quantity ?? 0}
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
         />
         <Input
           label={T('reorderPoint')}
@@ -84,7 +104,8 @@ export default function PartForm({
           type="number"
           min={0}
           step="any"
-          defaultValue={existing?.reorderPoint ?? ''}
+          value={reorderPoint}
+          onChange={(e) => setReorderPoint(e.target.value)}
         />
       </div>
 
@@ -94,7 +115,8 @@ export default function PartForm({
         type="text"
         inputMode="decimal"
         pattern="[0-9]*\.?[0-9]*"
-        defaultValue={existing?.unitCost ?? ''}
+        value={unitCost}
+        onChange={(e) => setUnitCost(e.target.value)}
       />
 
       <Textarea
@@ -102,10 +124,15 @@ export default function PartForm({
         name="notes"
         rows={3}
         maxLength={2000}
-        defaultValue={existing?.notes ?? ''}
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
       />
 
-      {state.error && <p className="text-sm font-medium text-danger">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {state.error}
+        </p>
+      )}
 
       <Button
         variant="primary"

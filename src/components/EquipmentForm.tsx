@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { t, type Locale } from '@/lib/i18n';
 import { centsToDollars } from '@/lib/money';
@@ -48,6 +48,24 @@ export default function EquipmentForm({
 
   const [state, formAction, pending] = useActionState(action, initialState);
 
+  // F23 (2026-12-27 live verify): uncontrolled fields wiped on a
+  // cap/validation error return (React resets the form element when
+  // the action returns). Controlled state survives - the kit Select
+  // re-syncs its DOM value after the reset (select-sync.ts) - so
+  // fixing the one bad field never costs the rest of the typing.
+  const [customerId, setCustomerId] = useState(preselectedCustomerId ?? '');
+  const [name, setName] = useState(existing?.name ?? '');
+  const [brand, setBrand] = useState(existing?.brand ?? '');
+  const [model, setModel] = useState(existing?.model ?? '');
+  const [serial, setSerial] = useState(existing?.serial ?? '');
+  const [installDate, setInstallDate] = useState(existing?.installDate ?? '');
+  const [purchaseCost, setPurchaseCost] = useState(
+    existing?.purchaseCostCents != null
+      ? String(centsToDollars(existing.purchaseCostCents))
+      : ''
+  );
+  const [notes, setNotes] = useState(existing?.notes ?? '');
+
   return (
     <form action={formAction} className="space-y-4">
       {mode === 'create' && (
@@ -60,7 +78,8 @@ export default function EquipmentForm({
           }
           name="customerId"
           required
-          defaultValue={preselectedCustomerId ?? ''}
+          value={customerId}
+          onChange={(e) => setCustomerId(e.target.value)}
           options={[
             { value: '', label: T('selectCustomer') },
             ...customers.map((c) => ({ value: c.id, label: c.name })),
@@ -73,7 +92,8 @@ export default function EquipmentForm({
         name="name"
         required
         maxLength={100}
-        defaultValue={existing?.name ?? ''}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
         placeholder={T('namePlaceholder')}
       />
 
@@ -82,13 +102,15 @@ export default function EquipmentForm({
           label={T('brand')}
           name="brand"
           maxLength={100}
-          defaultValue={existing?.brand ?? ''}
+          value={brand}
+          onChange={(e) => setBrand(e.target.value)}
         />
         <Input
           label={T('model')}
           name="model"
           maxLength={100}
-          defaultValue={existing?.model ?? ''}
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
         />
       </div>
 
@@ -97,13 +119,15 @@ export default function EquipmentForm({
           label={T('serial')}
           name="serial"
           maxLength={100}
-          defaultValue={existing?.serial ?? ''}
+          value={serial}
+          onChange={(e) => setSerial(e.target.value)}
         />
         <Input
           label={T('installDate')}
           name="installDate"
           type="date"
-          defaultValue={existing?.installDate ?? ''}
+          value={installDate}
+          onChange={(e) => setInstallDate(e.target.value)}
         />
       </div>
 
@@ -115,11 +139,8 @@ export default function EquipmentForm({
         inputMode="decimal"
         pattern="[0-9]*\.?[0-9]*"
         placeholder="0.00"
-        defaultValue={
-          existing?.purchaseCostCents != null
-            ? String(centsToDollars(existing.purchaseCostCents))
-            : ''
-        }
+value={purchaseCost}
+        onChange={(e) => setPurchaseCost(e.target.value)}
       />
 
       <Textarea
@@ -127,10 +148,15 @@ export default function EquipmentForm({
         name="notes"
         rows={3}
         maxLength={2000}
-        defaultValue={existing?.notes ?? ''}
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
       />
 
-      {state.error && <p className="text-sm font-medium text-danger">{state.error}</p>}
+      {state.error && (
+        <p role="alert" className="text-sm font-medium text-danger">
+          {state.error}
+        </p>
+      )}
 
       <button
         type="submit"

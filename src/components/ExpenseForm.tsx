@@ -118,24 +118,38 @@ export default function ExpenseForm({
         setReceiptName(null);
       }
       /* eslint-enable react-hooks/set-state-in-effect */
-    } else if (state.error === 'validation' && state.errorKey) {
-      toast.error(t(locale, state.errorKey as never));
-    } else {
-      const map: Record<string, string> = {
-        rateLimited: 'errors.tooManyRequests',
-        notFound: 'errors.notFound',
-        jobNotFound: 'errors.notFound',
-        receiptBadType: 'expenses.errors.receiptBadType',
-        receiptBadContent: 'expenses.errors.receiptBadContent',
-        receiptTooLarge: 'expenses.errors.receiptTooLarge',
-        uploadFailed: 'expenses.errors.uploadFailed',
-        notConfigured: 'expenses.errors.uploadFailed',
-        deleteFailed: 'errors.uploadFailed',
-      };
-      const key = map[state.error ?? ''] ?? 'errors.uploadFailed';
-      toast.error(key.startsWith('expenses.') ? T(key.slice(9)) : t(locale, key as never));
     }
-  }, [state, isEdit, locale, T]);
+    // Error returns render inline below (errorMessage), not as a
+    // toast: the 2026-12-27 live verify of the amount cap found the
+    // rejection silent on the page - a transient toast is gone (or
+    // missed) before the user reads why nothing saved, while the
+    // part/equipment/checklist forms all show a persistent sentence.
+  }, [state, isEdit, T]);
+
+  // Persistent in-form error sentence for every failure shape the
+  // action returns: validation carries a full i18n errorKey
+  // (jobops.errors.*, en/fr), the rest map by error code.
+  const errorMessage = (() => {
+    if (!state || state.ok) return null;
+    if (state.error === 'validation' && state.errorKey) {
+      return t(locale, state.errorKey as never);
+    }
+    const map: Record<string, string> = {
+      rateLimited: 'errors.tooManyRequests',
+      notFound: 'errors.notFound',
+      jobNotFound: 'errors.notFound',
+      receiptBadType: 'expenses.errors.receiptBadType',
+      receiptBadContent: 'expenses.errors.receiptBadContent',
+      receiptTooLarge: 'expenses.errors.receiptTooLarge',
+      uploadFailed: 'expenses.errors.uploadFailed',
+      notConfigured: 'expenses.errors.uploadFailed',
+      deleteFailed: 'errors.uploadFailed',
+    };
+    const key = map[state.error ?? ''] ?? 'errors.uploadFailed';
+    return key.startsWith('expenses.')
+      ? T(key.slice(9))
+      : t(locale, key as never);
+  })();
 
 
   return (
@@ -151,6 +165,14 @@ export default function ExpenseForm({
           className="rounded-xl border border-ok/30 bg-ok-bg px-4 py-3 text-sm font-medium text-ok"
         >
           {savedNotice}
+        </div>
+      )}
+      {errorMessage && (
+        <div
+          role="alert"
+          className="rounded-xl border border-line bg-danger-bg px-4 py-3 text-sm font-medium text-danger"
+        >
+          {errorMessage}
         </div>
       )}
       <Card className="p-5 md:p-6 space-y-5">

@@ -526,3 +526,71 @@ test('F12 DirectoryProfileForm: fields controlled, checkboxes epoch-keyed', () =
     'setCheckboxEpoch'
   );
 });
+
+/**
+ * Fix-verify 2026-12-27 (a202ba2b live): standalone expense cap
+ * rejection was silent - ExpenseForm surfaced every error only as a
+ * transient toast, no persistent sentence on the page. F23 bundled
+ * observations: PartForm/EquipmentForm fields wiped on their cap
+ * errors (uncontrolled defaultValue + post-action form reset).
+ */
+
+test('ExpenseForm: every error renders as a persistent inline alert, not a toast', () => {
+  const src = read('components/ExpenseForm.tsx');
+  // Validation errors (incl. the amount cap) carry a full i18n
+  // errorKey resolved through t() for en/fr.
+  assert.match(src, /state\.error === 'validation' && state\.errorKey/);
+  assert.match(src, /return t\(locale, state\.errorKey as never\);/);
+  // Non-validation codes map to sentences too - no silent shape.
+  for (const code of [
+    'rateLimited',
+    'notFound',
+    'jobNotFound',
+    'receiptBadType',
+    'receiptBadContent',
+    'receiptTooLarge',
+    'uploadFailed',
+    'notConfigured',
+  ]) {
+    assert.match(src, new RegExp(`${code}:`), `${code} must map to an error sentence`);
+  }
+  // Rendered in the form with role=alert; the toast-only path is gone.
+  assert.match(src, /\{errorMessage && \(/);
+  assert.match(src, /role="alert"/);
+  assert.doesNotMatch(src, /toast\.error/);
+});
+
+test('F23 PartForm: every field controlled, error is an alert', () => {
+  const src = read('components/PartForm.tsx');
+  for (const name of [
+    'name',
+    'sku',
+    'unit',
+    'quantity',
+    'reorderPoint',
+    'unitCost',
+    'notes',
+  ]) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assert.doesNotMatch(src, /defaultValue/);
+  assert.match(src, /<p role="alert" className="text-sm font-medium text-danger">/);
+});
+
+test('F23 EquipmentForm: every field controlled incl customer select, error is an alert', () => {
+  const src = read('components/EquipmentForm.tsx');
+  for (const name of [
+    'customerId',
+    'name',
+    'brand',
+    'model',
+    'serial',
+    'installDate',
+    'purchaseCost',
+    'notes',
+  ]) {
+    assertControlled(src, `name="${name}"`);
+  }
+  assert.doesNotMatch(src, /defaultValue/);
+  assert.match(src, /<p role="alert" className="text-sm font-medium text-danger">/);
+});
