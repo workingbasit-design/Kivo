@@ -34,6 +34,27 @@ async function checkLimit(key: string): Promise<ActionResult | null> {
   return null;
 }
 
+/**
+ * Graceful refusal for a failed connection save. encryptSecret throws
+ * when the server encryption key is missing or malformed, and the
+ * upsert can throw on a database outage. Neither may escape the
+ * action: an unhandled throw crashes the settings segment to the
+ * error boundary and wipes the form (live-proven 2026-12-28 on the
+ * email connect form). The setup checklist promises connecting
+ * without the encryption key is "refused with instructions".
+ */
+function saveConnectionError(err: unknown, channelLabel: string): ActionResult {
+  const message = err instanceof Error ? err.message : '';
+  if (/ENCRYPTION_KEY|MESSAGING_ENC_KEY/.test(message)) {
+    return {
+      error:
+        `Server encryption is not configured yet, so the ${channelLabel} secret ` +
+        'cannot be saved. Ask the site admin to set ENCRYPTION_KEY, then try again.',
+    };
+  }
+  return { error: `Could not save the ${channelLabel} connection. Try again later.` };
+}
+
 const TOGGLES = [
   'reminder24h',
   'reminderDayOf',
@@ -134,23 +155,27 @@ export async function connectWhatsAppAction(
     return { error: 'Could not reach Meta to verify. Check your connection and try again.' };
   }
 
-  await prisma.messagingConnection.upsert({
-    where: { businessId_channel: { businessId, channel: 'WHATSAPP' } },
-    create: {
-      businessId, channel: 'WHATSAPP', provider: 'META_WHATSAPP',
-      waPhoneNumberId: phoneNumberId, waAccessToken: encryptSecret(accessToken),
-      waBusinessAcctId: businessAcctId,
-      waDisplayNumber: displayNumber ?? verifiedNumber,
-      enabled: true, verifiedAt: new Date(),
-    },
-    update: {
-      provider: 'META_WHATSAPP',
-      waPhoneNumberId: phoneNumberId, waAccessToken: encryptSecret(accessToken),
-      waBusinessAcctId: businessAcctId,
-      waDisplayNumber: displayNumber ?? verifiedNumber,
-      enabled: true, verifiedAt: new Date(),
-    },
-  });
+  try {
+    await prisma.messagingConnection.upsert({
+      where: { businessId_channel: { businessId, channel: 'WHATSAPP' } },
+      create: {
+        businessId, channel: 'WHATSAPP', provider: 'META_WHATSAPP',
+        waPhoneNumberId: phoneNumberId, waAccessToken: encryptSecret(accessToken),
+        waBusinessAcctId: businessAcctId,
+        waDisplayNumber: displayNumber ?? verifiedNumber,
+        enabled: true, verifiedAt: new Date(),
+      },
+      update: {
+        provider: 'META_WHATSAPP',
+        waPhoneNumberId: phoneNumberId, waAccessToken: encryptSecret(accessToken),
+        waBusinessAcctId: businessAcctId,
+        waDisplayNumber: displayNumber ?? verifiedNumber,
+        enabled: true, verifiedAt: new Date(),
+      },
+    });
+  } catch (err) {
+    return saveConnectionError(err, 'WhatsApp');
+  }
   revalidatePath('/settings/messaging');
   return { ok: true };
 }
@@ -180,30 +205,45 @@ export async function connectEmailAction(
   }
 
   // Verify the key with a read-only call (nothing is sent).
+  // Resend answers an invalid or malformed key with HTTP 400
+  // (validation_error, "API key is invalid"), not 401/403, so the old
+  // 401/403-only check let fake keys fall through to the save below,
+  // where encryptSecret threw unhandled and crashed the settings
+  // segment to the error boundary (live-proven 2026-12-28, twice).
+  // Any non-2xx means the key was not verified: refuse to save it.
   try {
     const res = await fetch('https://api.resend.com/domains', {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
-    if (res.status === 401 || res.status === 403) {
-      return { error: 'Resend rejected this API key. Check it and try again.' };
+    if (!res.ok) {
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        return { error: 'Resend rejected this API key. Check it and try again.' };
+      }
+      return {
+        error: `Could not verify with Resend (HTTP ${res.status}). Try again later.`,
+      };
     }
   } catch {
     return { error: 'Could not reach Resend to verify. Check your connection and try again.' };
   }
 
-  await prisma.messagingConnection.upsert({
-    where: { businessId_channel: { businessId, channel: 'EMAIL' } },
-    create: {
-      businessId, channel: 'EMAIL', provider: 'RESEND',
-      emailFromName: fromName, emailFromAddress: fromAddress, emailApiKey: encryptSecret(apiKey),
-      enabled: true, verifiedAt: new Date(),
-    },
-    update: {
-      provider: 'RESEND',
-      emailFromName: fromName, emailFromAddress: fromAddress, emailApiKey: encryptSecret(apiKey),
-      enabled: true, verifiedAt: new Date(),
-    },
-  });
+  try {
+    await prisma.messagingConnection.upsert({
+      where: { businessId_channel: { businessId, channel: 'EMAIL' } },
+      create: {
+        businessId, channel: 'EMAIL', provider: 'RESEND',
+        emailFromName: fromName, emailFromAddress: fromAddress, emailApiKey: encryptSecret(apiKey),
+        enabled: true, verifiedAt: new Date(),
+      },
+      update: {
+        provider: 'RESEND',
+        emailFromName: fromName, emailFromAddress: fromAddress, emailApiKey: encryptSecret(apiKey),
+        enabled: true, verifiedAt: new Date(),
+      },
+    });
+  } catch (err) {
+    return saveConnectionError(err, 'email');
+  }
   revalidatePath('/settings/messaging');
   return { ok: true };
 }
