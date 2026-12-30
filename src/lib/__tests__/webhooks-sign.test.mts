@@ -62,6 +62,7 @@ test('event catalog and header names are stable', () => {
     'quote.created',
     'quote.sent',
     'quote.approved',
+    'quote.declined',
     'lead.created',
     'job.updated',
     'customer.updated',

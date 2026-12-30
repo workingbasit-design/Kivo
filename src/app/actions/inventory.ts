@@ -6,6 +6,8 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { dollarsToCents, MAX_MONEY_AMOUNT } from '@/lib/money';
+import { getLocale } from '@/lib/i18n/server';
+import { t } from '@/lib/i18n';
 
 export interface ActionResult {
   ok: boolean;
@@ -48,8 +50,17 @@ const partSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
-function toFormError(e: unknown): string {
-  if (e instanceof z.ZodError) return e.issues[0]?.message ?? 'Invalid input';
+const CAP_ERROR_KEYS: Record<string, string> = {
+  'Quantity must be 1,000,000 or less': 'errors.quantityTooLarge',
+  'Reorder point must be 1,000,000 or less': 'errors.reorderTooLarge',
+  'Unit cost must be $10,000,000 or less': 'errors.unitCostTooLarge',
+};
+async function toFormError(e: unknown): Promise<string> {
+  if (e instanceof z.ZodError) {
+    const msg = e.issues[0]?.message ?? 'Invalid input';
+    const key = CAP_ERROR_KEYS[msg];
+    return key ? t(await getLocale(), key) : msg;
+  }
   return 'Something went wrong';
 }
 
@@ -82,7 +93,7 @@ export async function createPart(formData: FormData): Promise<ActionResult> {
     revalidatePath('/inventory');
     return { ok: true, id: part.id };
   } catch (e) {
-    return { ok: false, error: toFormError(e) };
+    return { ok: false, error: await toFormError(e) };
   }
 }
 
@@ -121,7 +132,7 @@ export async function updatePart(id: string, formData: FormData): Promise<Action
     revalidatePath('/inventory');
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: toFormError(e) };
+    return { ok: false, error: await toFormError(e) };
   }
 }
 

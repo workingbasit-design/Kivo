@@ -49,7 +49,7 @@ function saveConnectionError(err: unknown, channelLabel: string): ActionResult {
     return {
       error:
         `Server encryption is not configured yet, so the ${channelLabel} secret ` +
-        'cannot be saved. Ask the site admin to set ENCRYPTION_KEY, then try again.',
+        'cannot be saved. Ask the site admin to finish the server setup, then try again.',
     };
   }
   return { error: `Could not save the ${channelLabel} connection. Try again later.` };

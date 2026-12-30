@@ -6,6 +6,8 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { dollarsToCents, MAX_MONEY_AMOUNT } from '@/lib/money';
+import { getLocale } from '@/lib/i18n/server';
+import { t } from '@/lib/i18n';
 
 export interface ActionResult {
   ok: boolean;
@@ -26,7 +28,7 @@ const equipmentSchema = z.object({
   brand: z.string().trim().max(100).optional(),
   model: z.string().trim().max(100).optional(),
   serial: z.string().trim().max(100).optional(),
-  installDate: z.string().optional(),
+  installDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid install date').refine((v) => { const y = Number(v.slice(0,4)); return y >= 1900 && y <= 2100; }, 'Enter a valid install date').optional(),
   // D5 (2026-10-21): optional purchase cost, entered in dollars and
   // stored as integer cents — same pattern as inventory unitCost.
   purchaseCost: z.coerce
@@ -38,8 +40,12 @@ const equipmentSchema = z.object({
   customerId: z.string().min(1),
 });
 
-function toFormError(e: unknown): string {
-  if (e instanceof z.ZodError) return e.issues[0]?.message ?? 'Invalid input';
+async function toFormError(e: unknown): Promise<string> {
+  if (e instanceof z.ZodError) {
+    const msg = e.issues[0]?.message ?? 'Invalid input';
+    if (msg === 'Purchase cost must be $10,000,000 or less') return t(await getLocale(), 'errors.purchaseCostTooLarge');
+    return msg;
+  }
   return 'Something went wrong';
 }
 
@@ -87,7 +93,7 @@ export async function createEquipment(formData: FormData): Promise<ActionResult>
     revalidatePath(`/customers/${parsed.customerId}`);
     return { ok: true, id: eq.id };
   } catch (e) {
-    return { ok: false, error: toFormError(e) };
+    return { ok: false, error: await toFormError(e) };
   }
 }
 
@@ -129,7 +135,7 @@ export async function updateEquipment(id: string, formData: FormData): Promise<A
     revalidatePath(`/customers/${existing.customerId}`);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: toFormError(e) };
+    return { ok: false, error: await toFormError(e) };
   }
 }
 

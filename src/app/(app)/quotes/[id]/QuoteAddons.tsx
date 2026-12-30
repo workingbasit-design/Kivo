@@ -79,12 +79,18 @@ export default function QuoteAddons({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  // Controlled fields (P3-4): useActionState resets uncontrolled inputs
+  // on an error return, wiping the typed title/price.
+  const [addTitle, setAddTitle] = useState('');
+  const [addPrice, setAddPrice] = useState('');
+  const [editTitle, setEditTitle] = useState('');
+  const [editPrice, setEditPrice] = useState('');
   // Wrap the server actions so editors close on success right in the
   // submission handler (user-initiated) instead of syncing via effects.
   const [createState, createAction, createPending] = useActionState<ActionResult, FormData>(
     async (prev, formData) => {
       const result = await createQuoteAddon(prev, formData);
-      if (result?.ok) setShowAdd(false);
+      if (result?.ok) { setShowAdd(false); setAddTitle(''); setAddPrice(''); }
       return result;
     },
     {}
@@ -158,7 +164,8 @@ export default function QuoteAddons({
                     <span className="text-[11px] font-semibold text-graphite">{s.nameLabel}</span>
                     <input
                       name="title"
-                      defaultValue={a.title}
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
                       required
                       maxLength={200}
                       className="mt-1 w-full rounded-lg border border-smoke px-3 py-2.5 min-h-[44px] text-sm focus:border-asphalt focus:outline-none"
@@ -171,7 +178,8 @@ export default function QuoteAddons({
                       type="text"
                       inputMode="decimal"
                       pattern="[0-9]*\.?[0-9]*"
-                      defaultValue={a.price}
+                      value={editPrice}
+                      onChange={(e) => setEditPrice(e.target.value)}
                       required
                       className="mt-1 w-full rounded-lg border border-smoke px-3 py-2.5 min-h-[44px] text-sm focus:border-asphalt focus:outline-none"
                     />
@@ -213,6 +221,8 @@ export default function QuoteAddons({
                           type="button"
                           onClick={() => {
                             setEditingId(a.id);
+                            setEditTitle(a.title);
+                            setEditPrice(String(a.price));
                             setConfirmingDeleteId(null);
                           }}
                           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-graphite hover:bg-smoke hover:text-ink"
@@ -285,6 +295,8 @@ export default function QuoteAddons({
                   <span className="text-[11px] font-semibold text-graphite">{s.nameLabel}</span>
                   <input
                     name="title"
+                    value={addTitle}
+                    onChange={(e) => setAddTitle(e.target.value)}
                     required
                     maxLength={200}
                     placeholder={s.nameLabel}
@@ -298,6 +310,8 @@ export default function QuoteAddons({
                     type="text"
                     inputMode="decimal"
                     pattern="[0-9]*\.?[0-9]*"
+                    value={addPrice}
+                    onChange={(e) => setAddPrice(e.target.value)}
                     required
                     placeholder="0.00"
                     className="mt-1 w-full rounded-lg border border-smoke bg-surface px-3 py-2.5 min-h-[44px] text-sm focus:border-asphalt focus:outline-none"

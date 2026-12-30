@@ -12,6 +12,8 @@ import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
 import { centsToDollars } from '@/lib/money';
 import { parseV1Limit, parseV1Status } from '@/lib/v1-read';
 import { QUOTE_STATUSES } from '@/lib/validations';
+import { quoteAgreedTotal } from '@/lib/quote-totals';
+import { getTaxConfig } from '@/lib/tax';
 
 // Derived from the write schema (2026-12-27 architect audit), never a
 // hand-copied list that can drift from the statuses quotes can hold.
@@ -23,6 +25,10 @@ const select = {
   customerId: true,
   status: true,
   totalCents: true,
+  taxType: true,
+  taxRate: true,
+  addons: { select: { priceCents: true, selected: true } },
+  business: { select: { regionCode: true, taxRegion: true, gstHstRegistered: true } },
   expiresAt: true,
   createdAt: true,
   updatedAt: true,
@@ -49,9 +55,19 @@ export async function GET(req: Request) {
     select,
   });
   return NextResponse.json({
-    data: quotes.map(({ totalCents, ...rest }) => ({
+    data: quotes.map(({ totalCents, taxType, taxRate, addons, business, ...rest }) => ({
       ...rest,
-      total: centsToDollars(totalCents),
+      // Approved quotes report the agreed total (selected add-ons + tax),
+      // matching the quotes list; other statuses keep the stored base.
+      total:
+        rest.status === 'APPROVED'
+          ? quoteAgreedTotal(
+              centsToDollars(totalCents), taxType, taxRate,
+              business.gstHstRegistered,
+              getTaxConfig(business.regionCode, business.taxRegion).taxes,
+              addons.map((a) => ({ price: Number(a.priceCents) / 100, selected: a.selected }))
+            )
+          : centsToDollars(totalCents),
     })),
   });
 }

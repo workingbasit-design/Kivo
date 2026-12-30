@@ -13,7 +13,7 @@ import { authenticateV1Request, hasScope } from '@/lib/apiKeys';
 import { emitWebhookEvent } from '@/lib/webhooks';
 import { invoiceSchema } from '@/lib/validations';
 import { calcTax, gateCallerTax, splitStoredTax } from '@/lib/tax';
-import { dollarsToCents, centsToDollars } from '@/lib/money';
+import { dollarsToCents, centsToDollars, MAX_MONEY_AMOUNT } from '@/lib/money';
 import { invoiceDueAt } from '@/lib/invoice-paid';
 import { parseDateInputInTimezone } from '@/lib/utils';
 import { nextDocumentNumber } from '@/lib/numbering';
@@ -122,6 +122,9 @@ export async function POST(req: Request) {
   const subtotal = round2(
     d.items ? d.items.reduce((s, i) => s + i.qty * i.rate, 0) : (d.subtotal ?? 0)
   );
+  if (!Number.isFinite(subtotal) || subtotal > MAX_MONEY_AMOUNT) {
+    return NextResponse.json({ error: 'Invoice total must be $10,000,000 or less.' }, { status: 422 });
+  }
   // Date-only value in the business timezone (same fix as the app's
   // createInvoice path): server-local midnight misplaces the date in
   // every tz-aware query and on the detail page. Looked up BEFORE the

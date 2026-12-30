@@ -10,7 +10,7 @@ import { auditUserAction } from '@/lib/audit';
 import { requireMembership } from '@/lib/membership';
 import { quoteSchema, QUOTE_STATUSES } from '@/lib/validations';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
-import { dollarsToCents, centsToDollars, formatCents } from '@/lib/money';
+import { dollarsToCents, centsToDollars, formatCents, MAX_MONEY_AMOUNT } from '@/lib/money';
 import { nextDocumentNumber } from '@/lib/numbering';
 import { getTaxConfig, type TaxConfig, type TaxLine } from '@/lib/tax';
 import {
@@ -130,6 +130,20 @@ function parseLineItems(raw: string | null): { items?: LineItem[]; error?: strin
     items.push(r.data);
   }
   return { items };
+}
+
+/** Agreed total (base + selected add-ons + tax) for an owned quote row. */
+function agreedTotalFor(quote: {
+  totalCents: bigint; taxType: string | null; taxRate: number | null;
+  business: { regionCode: string | null; taxRegion: string | null; gstHstRegistered: boolean };
+  addons: { priceCents: bigint; selected: boolean }[];
+}): number {
+  return quoteAgreedTotal(
+    centsToDollars(quote.totalCents), quote.taxType, quote.taxRate,
+    quote.business.gstHstRegistered,
+    getTaxConfig(quote.business.regionCode, quote.business.taxRegion).taxes,
+    quote.addons.map((a) => ({ price: centsToDollars(a.priceCents), selected: a.selected }))
+  );
 }
 
 async function ownedQuote(businessId: string, id: string) {
@@ -349,6 +363,10 @@ export async function updateQuoteItems(
     discount,
     quoteTaxes
   );
+  // P2-4 aggregate cap: per-line caps multiply past $10M on edit.
+  if (!Number.isFinite(totals.total) || totals.total > MAX_MONEY_AMOUNT) {
+    return { error: 'Quote total must be $10,000,000 or less.' };
+  }
 
   await prisma.$transaction([
     prisma.quoteLineItem.deleteMany({ where: { quoteId: id } }),
@@ -662,13 +680,22 @@ export async function updateQuoteStatus(
     };
   }
 
-  await prisma.quote.update({ where: { id, businessId }, data: { status } });
+  // P2-5 claim: conditional on the status we read, so a concurrent
+  // APPROVED + DECLINED race has exactly one winner and only the
+  // winner notifies/emits (mirrors the portal decision claim).
+  const claim = await prisma.quote.updateMany({
+    where: { id, businessId, status: quote.status },
+    data: { status },
+  });
+  if (claim.count === 0) {
+    return { error: 'This quote was just updated. Refresh and try again.' };
+  }
+  const agreedTotal = status === 'APPROVED' ? agreedTotalFor(quote) : centsToDollars(quote.totalCents);
 
   // F10: event-driven quote decision notification (flag + preferences checked inside).
   if (status === 'APPROVED' || status === 'DECLINED') {
     try {
       const { notifyEvent } = await import('@/lib/f10-notify');
-      const { centsToDollars } = await import('@/lib/money');
       await notifyEvent(businessId, {
         type: status === 'APPROVED' ? 'quote_accepted' : 'quote_declined',
         dedupeKey: `quote_decision:${id}:${status}`,
@@ -676,7 +703,7 @@ export async function updateQuoteStatus(
         data: {
           number: quote.number,
           customer: quote.customer.name,
-          amount: String(centsToDollars(quote.totalCents)),
+          amount: String(agreedTotal),
         },
         entityType: 'QUOTE',
         entityId: id,
@@ -688,16 +715,16 @@ export async function updateQuoteStatus(
 
   // Outgoing webhooks: quote sent / approved. Best-effort - the status
   // change already succeeded.
-  if (status === 'SENT' || status === 'APPROVED') {
+  if (status === 'SENT' || status === 'APPROVED' || status === 'DECLINED') {
     try {
       const { emitWebhookEvent } = await import('@/lib/webhooks');
-      await emitWebhookEvent(businessId, status === 'SENT' ? 'quote.sent' : 'quote.approved', {
+      await emitWebhookEvent(businessId, status === 'SENT' ? 'quote.sent' : status === 'APPROVED' ? 'quote.approved' : 'quote.declined', {
         quote_id: id,
         number: quote.number,
         title: quote.title,
         customer_id: quote.customerId,
         status,
-        total: centsToDollars(quote.totalCents),
+        total: agreedTotal,
       });
     } catch (err) {
       logger.error('quotes: quote status webhook failed', { businessId, quoteId: id, error: err });
@@ -839,7 +866,15 @@ export async function sendQuoteEmail(
   }
 
   if (quote.status === 'DRAFT') {
-    await prisma.quote.update({ where: { id, businessId }, data: { status: 'SENT' } });
+    const claim = await prisma.quote.updateMany({
+      where: { id, businessId, status: 'DRAFT' },
+      data: { status: 'SENT' },
+    });
+    if (claim.count === 0) {
+      revalidatePath('/quotes');
+      revalidatePath(`/quotes/${id}`);
+      return { ok: true };
+    }
     // Outgoing webhook: quote sent (first send only - re-sending an
     // already-SENT quote does not re-emit). Best-effort.
     try {
@@ -1472,7 +1507,11 @@ export async function portalQuoteDecisionByToken(
       select: {
         number: true,
         totalCents: true,
+        taxType: true,
+        taxRate: true,
         customer: { select: { name: true } },
+        addons: { select: { priceCents: true, selected: true } },
+        business: { select: { regionCode: true, taxRegion: true, gstHstRegistered: true } },
       },
     });
     if (full) {
@@ -1483,7 +1522,7 @@ export async function portalQuoteDecisionByToken(
         data: {
           number: full.number,
           customer: full.customer.name,
-          amount: String(centsToDollars(full.totalCents)),
+          amount: String(decision === 'APPROVED' ? agreedTotalFor(full) : centsToDollars(full.totalCents)),
         },
         entityType: 'QUOTE',
         entityId: quoteId,
@@ -1495,20 +1534,25 @@ export async function portalQuoteDecisionByToken(
 
   // Outgoing webhook: quote approved by the customer in the portal.
   // Best-effort - the decision already succeeded.
-  if (decision === 'APPROVED') {
+  {
     try {
       const full = await prisma.quote.findFirst({
         where: { id: quoteId, businessId: resolved.rec.businessId },
-        select: { number: true, title: true, customerId: true, totalCents: true },
+        select: {
+          number: true, title: true, customerId: true, totalCents: true,
+          taxType: true, taxRate: true,
+          addons: { select: { priceCents: true, selected: true } },
+          business: { select: { regionCode: true, taxRegion: true, gstHstRegistered: true } },
+        },
       });
       const { emitWebhookEvent } = await import('@/lib/webhooks');
-      await emitWebhookEvent(resolved.rec.businessId, 'quote.approved', {
+      await emitWebhookEvent(resolved.rec.businessId, decision === 'APPROVED' ? 'quote.approved' : 'quote.declined', {
         quote_id: quoteId,
         number: full?.number ?? null,
         title: full?.title ?? null,
         customer_id: full?.customerId ?? null,
-        status: 'APPROVED',
-        total: full ? centsToDollars(full.totalCents) : null,
+        status: decision,
+        total: full ? (decision === 'APPROVED' ? agreedTotalFor(full) : centsToDollars(full.totalCents)) : null,
       });
     } catch (err) {
       logger.error('quotes: quote.approved webhook failed', { businessId: resolved.rec.businessId, quoteId, error: err });

@@ -11,7 +11,7 @@ import { auditUserAction } from '@/lib/audit';
 import { requireMembership } from '@/lib/membership';
 import { invoiceSchema, paymentSchema, INVOICE_STATUSES } from '@/lib/validations';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
-import { dollarsToCents, centsToDollars, formatCents } from '@/lib/money';
+import { dollarsToCents, centsToDollars, formatCents, MAX_MONEY_AMOUNT } from '@/lib/money';
 import {
   deriveInvoiceStatus,
   deriveStatusFromPayments,
@@ -275,6 +275,10 @@ export async function createInvoice(
     discount,
     splitStoredTax(taxType, parsed.data.taxRate)
   );
+  // P2-4 aggregate cap (2026-12-30): per-line caps multiply past $10M.
+  if (!Number.isFinite(totals.total) || totals.total > MAX_MONEY_AMOUNT) {
+    return { error: 'Invoice total must be $10,000,000 or less.' };
+  }
   const subtotal = totals.taxable; // net pre-tax; gross = + discountAmount
   const taxAmount = totals.taxAmount;
   const total = totals.total;

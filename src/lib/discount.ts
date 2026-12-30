@@ -9,6 +9,7 @@
  * the two document types cannot drift again.
  */
 import type { DiscountType } from './quote-totals.ts';
+import { MAX_MONEY_AMOUNT } from './money.ts';
 
 export interface ParsedDiscount {
   type: DiscountType;
@@ -30,6 +31,15 @@ export function parseDiscountForm(formData: {
   const value = Number(formData.get('discountValue'));
   if (!Number.isFinite(value) || value < 0) {
     return { type: null, value: null, error: 'Discount must be 0 or more.' };
+  }
+  // 2026-12-30 architect P2-4: an uncapped AMOUNT discount stored a raw
+  // huge discountValueCents (or null at 1e308) while totals clamped.
+  if (rawType === 'AMOUNT' && value > MAX_MONEY_AMOUNT) {
+    return {
+      type: null,
+      value: null,
+      error: 'Discount must be $10,000,000 or less.',
+    };
   }
   if (rawType === 'PERCENT' && value > 100) {
     return {

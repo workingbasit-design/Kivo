@@ -146,6 +146,7 @@ export function validateExpenseInput(raw: {
 }): ValidationResult<ValidExpense> {
   const description = String(raw.description ?? '').trim();
   if (!description) return { ok: false, error: 'expenseDescriptionRequired' };
+  if (description.length > 200) return { ok: false, error: 'expenseDescriptionRequired' };
 
   const amount = typeof raw.amount === 'number' ? raw.amount : Number(String(raw.amount ?? '').trim());
   if (!Number.isFinite(amount) || amount <= 0)
@@ -180,7 +181,9 @@ export function parseHourlyRateInput(raw: unknown): ValidationResult<number | nu
   const s = String(raw ?? '').trim();
   if (!s) return { ok: true, data: null };
   const n = Number(s);
-  if (!Number.isFinite(n) || n < 0) return { ok: false, error: 'rateInvalid' };
+  // 2026-12-30 architect P3-1: huge rates stored, and 1e308 silently
+  // cleared the rate (dollarsToCents null) while reporting ok.
+  if (!Number.isFinite(n) || n < 0 || n > MAX_MONEY_AMOUNT) return { ok: false, error: 'rateInvalid' };
   return { ok: true, data: Number(n.toFixed(2)) };
 }
 

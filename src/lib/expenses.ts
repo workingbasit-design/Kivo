@@ -46,7 +46,7 @@ export function validateExpenseForm(raw: {
   note?: unknown;
 }): ExpenseFormValidation {
   const description = String(raw.description ?? '').trim();
-  if (!description) return { ok: false, error: 'jobops.errors.expenseDescriptionRequired' };
+  if (!description || description.length > 200) return { ok: false, error: 'jobops.errors.expenseDescriptionRequired' };
 
   const amount = Number(String(raw.amount ?? '').trim());
   if (!Number.isFinite(amount) || amount <= 0)
@@ -74,6 +74,7 @@ export function validateExpenseForm(raw: {
 
   const jobIdRaw = String(raw.jobId ?? '').trim();
   const noteRaw = String(raw.note ?? '').trim();
+  if (noteRaw.length > 2000) return { ok: false, error: 'jobops.errors.expenseDescriptionRequired' };
 
   return {
     ok: true,

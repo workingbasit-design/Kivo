@@ -7,6 +7,7 @@ import { LIST_MAX_SIZE } from '@/lib/list-page';
 import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { clientIpFromHeaders } from '@/lib/client-ip';
+import { dollarsToCents, MAX_MONEY_AMOUNT } from '@/lib/money';
 
 export type SubcontractorErrorCode =
   | 'tooMany'
@@ -116,16 +117,21 @@ function validateSubFields(input: {
   const rateRaw = String(input.defaultRate ?? '').trim();
   if (rateRaw === '') return { name, phone: phone || null, email: email || null, defaultRateCents: null, note: note || null };
   const rate = Number(rateRaw);
-  if (!Number.isFinite(rate) || rate < 0) return { error: 'invalidRate' };
-  return { name, phone: phone || null, email: email || null, defaultRateCents: BigInt(Math.round(rate * 100)), note: note || null };
+  // Cap like every other money input (2026-12-30 architect P2-1): a
+  // finite 1e308 overflowed rate*100 to Infinity and BigInt(Infinity)
+  // threw an uncaught 500; $99,999,999,999/hr was accepted live.
+  if (!Number.isFinite(rate) || rate < 0 || rate > MAX_MONEY_AMOUNT) return { error: 'invalidRate' };
+  const defaultRateCents = dollarsToCents(rate);
+  if (defaultRateCents === null) return { error: 'invalidRate' };
+  return { name, phone: phone || null, email: email || null, defaultRateCents, note: note || null };
 }
 
 /** Parse an optional non-negative number (hours / payout dollars). Blank = null. */
-function parseNonNegative(raw: unknown, err: SubcontractorErrorCode): { value: number | null } | { error: SubcontractorErrorCode } {
+function parseNonNegative(raw: unknown, err: SubcontractorErrorCode, max: number): { value: number | null } | { error: SubcontractorErrorCode } {
   const s = String(raw ?? '').trim();
   if (s === '') return { value: null };
   const n = Number(s);
-  if (!Number.isFinite(n) || n < 0) return { error: err };
+  if (!Number.isFinite(n) || n < 0 || n > max) return { error: err };
   return { value: n };
 }
 
@@ -277,17 +283,17 @@ export async function assignSubcontractor(
   }
   if (!(await ownedJob(businessId, jobId))) return { ok: false, error: 'notFound' };
   if (!(await ownedSub(businessId, subcontractorId))) return { ok: false, error: 'notFound' };
-  const hours = parseNonNegative(input.hours, 'invalidHours');
+  const hours = parseNonNegative(input.hours, 'invalidHours', 10_000);
   if ('error' in hours) return { ok: false, error: hours.error };
-  const amount = parseNonNegative(input.amount, 'invalidAmount');
+  const amount = parseNonNegative(input.amount, 'invalidAmount', MAX_MONEY_AMOUNT);
   if ('error' in amount) return { ok: false, error: amount.error };
   const note = String(input.note ?? '').trim();
   if (note.length > MAX_NOTE) return { ok: false, error: 'invalidContact' };
   try {
     await prisma.jobSubcontractor.upsert({
       where: { jobId_subcontractorId: { jobId, subcontractorId } },
-      update: { hours: hours.value, amountCents: amount.value != null ? BigInt(Math.round(amount.value * 100)) : null, note: note || null },
-      create: { jobId, subcontractorId, hours: hours.value, amountCents: amount.value != null ? BigInt(Math.round(amount.value * 100)) : null, note: note || null },
+      update: { hours: hours.value, amountCents: amount.value != null ? dollarsToCents(amount.value) : null, note: note || null },
+      create: { jobId, subcontractorId, hours: hours.value, amountCents: amount.value != null ? dollarsToCents(amount.value) : null, note: note || null },
     });
     revalidatePath(`/jobs/${jobId}`);
     return { ok: true };

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useActionState, useEffect, useRef, useState } from 'react';
+import React, { useActionState, useEffect, useState } from 'react';
 import { Timer, AlertCircle } from '@/components/icons';
 import { saveHourlyRate, type JobOpsActionResult } from '@/app/actions/jobops';
 import { Card } from '@/components/kit';
@@ -337,17 +337,15 @@ function RateForm({
     saveHourlyRate,
     {}
   );
-  const formRef = useRef<HTMLFormElement>(null);
+  // Controlled (P3-4): an error return resets uncontrolled inputs.
+  const [rate, setRate] = useState(current !== null ? String(current) : '');
 
   useEffect(() => {
-    if (state?.ok) {
-      formRef.current?.reset();
-      onSaved?.();
-    }
+    if (state?.ok) onSaved?.();
   }, [state, onSaved]);
 
   return (
-    <form ref={formRef} action={formAction}>
+    <form action={formAction}>
       <label className="block text-[11px] font-bold text-graphite mb-1">
         {t(locale, 'jobops.costing.hourlyRate')}
       </label>
@@ -359,7 +357,8 @@ function RateForm({
           inputMode="decimal"
           pattern="[0-9]*\.?[0-9]*"
           placeholder={t(locale, 'jobops.costing.ratePlaceholder')}
-          defaultValue={current !== null ? String(current) : ''}
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
           className={`${jInputClass} flex-1 min-w-0`}
           aria-label={t(locale, 'jobops.costing.hourlyRate')}
         />

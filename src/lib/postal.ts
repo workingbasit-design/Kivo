@@ -25,3 +25,10 @@ export function validatePostalCode(
 }
 
 export const INVALID_POSTAL_MESSAGE = 'Enter a valid postal code (e.g. M5V 2T6).';
+
+/** Localized invalid-postal error (2026-12-30 architect P3-3). */
+export function invalidPostalMessage(locale: 'en' | 'fr'): string {
+  return locale === 'fr'
+    ? 'Entrez un code postal valide (p. ex. M5V 2T6).'
+    : INVALID_POSTAL_MESSAGE;
+}

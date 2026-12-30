@@ -11,7 +11,7 @@ import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { customerSchema } from '@/lib/validations';
 import { validatePhone, invalidPhoneMessage } from '@/lib/phone';
 import { getLocale } from '@/lib/i18n/server';
-import { validatePostalCode, INVALID_POSTAL_MESSAGE } from '@/lib/postal';
+import { validatePostalCode, invalidPostalMessage } from '@/lib/postal';
 import { tagsToDb } from '@/lib/tags';
 
 export type ActionResult = { error?: string; ok?: boolean };
@@ -32,13 +32,13 @@ async function checkPhone(
 }
 
 /** Validate an optional postal code; returns the canonical form or an error. */
-function checkPostalCode(
+async function checkPostalCode(
   postalCode: string,
   region: string
-): { formatted: string | null } | { error: string } {
+): Promise<{ formatted: string | null } | { error: string }> {
   const result = validatePostalCode(postalCode, region);
   if (!result.ok) {
-    return { error: INVALID_POSTAL_MESSAGE };
+    return { error: invalidPostalMessage(await getLocale()) };
   }
   return { formatted: result.formatted };
 }
@@ -87,7 +87,7 @@ export async function createCustomer(
   const region = await businessRegion(businessId);
   const phoneCheck = await checkPhone(phone, region);
   if ('error' in phoneCheck) return { error: phoneCheck.error };
-  const postalCheck = checkPostalCode(postalCode, region);
+  const postalCheck = await checkPostalCode(postalCode, region);
   if ('error' in postalCheck) return { error: postalCheck.error };
 
   const customer = await prisma.customer.create({
@@ -145,7 +145,7 @@ export async function updateCustomer(
   const region = await businessRegion(businessId);
   const phoneCheck = await checkPhone(phone, region);
   if ('error' in phoneCheck) return { error: phoneCheck.error };
-  const postalCheck = checkPostalCode(postalCode, region);
+  const postalCheck = await checkPostalCode(postalCode, region);
   if ('error' in postalCheck) return { error: postalCheck.error };
 
   await prisma.customer.update({

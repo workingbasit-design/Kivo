@@ -31,6 +31,7 @@ export const WEBHOOK_EVENTS = [
   'quote.created',
   'quote.sent',
   'quote.approved',
+  'quote.declined',
   'lead.created',
   'job.updated',
   'customer.updated',

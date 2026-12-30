@@ -30,8 +30,8 @@ const NEW_EVENTS = [
 ] as const;
 
 test('registry holds the original six plus the seven new events, no dupes', () => {
-  assert.equal(WEBHOOK_EVENTS.length, 13);
-  assert.equal(new Set(WEBHOOK_EVENTS).size, 13);
+  assert.equal(WEBHOOK_EVENTS.length, 14);
+  assert.equal(new Set(WEBHOOK_EVENTS).size, 14);
   for (const e of NEW_EVENTS) assert.ok(WEBHOOK_EVENTS.includes(e), e);
   for (const e of [
     'job.created',
@@ -61,9 +61,9 @@ test('endpoint validation derives from the registry (new events subscribable)', 
 /** [file, emit call fragment, payload keys that must follow it] */
 const EMITTERS: Array<[string, string, string[]]> = [
   ['src/app/actions/quotes.ts', "emitWebhookEvent(businessId, 'quote.created'", ['quote_id:', 'number:', 'customer_id:', 'status:', 'total:']],
-  ['src/app/actions/quotes.ts', "status === 'SENT' ? 'quote.sent' : 'quote.approved'", ['quote_id:', 'total:']],
+  ['src/app/actions/quotes.ts', "status === 'SENT' ? 'quote.sent' : status === 'APPROVED' ? 'quote.approved' : 'quote.declined'", ['quote_id:', 'total:']],
   ['src/app/actions/quotes.ts', "emitWebhookEvent(businessId, 'quote.sent'", ['quote_id:', "status: 'SENT'"]],
-  ['src/app/actions/quotes.ts', "emitWebhookEvent(resolved.rec.businessId, 'quote.approved'", ['quote_id:', "status: 'APPROVED'"]],
+  ['src/app/actions/quotes.ts', "decision === 'APPROVED' ? 'quote.approved' : 'quote.declined'", ['quote_id:', 'status: decision']],
   ['src/app/actions/leads.ts', "emitWebhookEvent(businessId, 'lead.created'", ['lead_id:', 'name', 'source:', 'status']],
   ['src/app/actions/directory.ts', "emitWebhookEvent(lead.businessId, 'lead.created'", ['lead_id:', "source: 'Directory'"]],
   ['src/app/actions/customer-requests.ts', "emitWebhookEvent(business.id, 'lead.created'", ['lead_id:', "source: 'Directory'"]],

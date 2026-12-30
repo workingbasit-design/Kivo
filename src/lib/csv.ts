@@ -179,11 +179,15 @@ function validateService(r: ServiceRecord, fr: boolean): string | null {
     return m(fr, 'Price is required and must be a number.', 'Le prix est requis et doit être un nombre.');
   if (r.price < 0)
     return m(fr, 'Price cannot be negative.', 'Le prix ne peut pas être négatif.');
-  if (r.durationMin !== null && (Number.isNaN(r.durationMin) || r.durationMin < 0 || !Number.isInteger(r.durationMin)))
+  // 2026-12-30 architect P2-3: Infinity passed the NaN/<0 checks and
+  // imported as a silent $0; huge prices bypassed the $10M cap.
+  if (!Number.isFinite(r.price) || r.price > 10_000_000)
+    return m(fr, 'Price must be $10,000,000 or less.', 'Le prix doit être de 10 000 000 $ ou moins.');
+  if (r.durationMin !== null && (Number.isNaN(r.durationMin) || r.durationMin < 0 || r.durationMin > 1440 || !Number.isInteger(r.durationMin)))
     return m(
       fr,
-      'Duration must be a whole number of minutes, 0 or more.',
-      'La durée doit être un nombre entier de minutes, 0 ou plus.'
+      'Duration must be a whole number of minutes, 0 to 1440.',
+      'La durée doit être un nombre entier de minutes, de 0 à 1440.'
     );
   return null;
 }
@@ -207,6 +211,8 @@ function validateJob(r: JobRecord, fr: boolean): string | null {
   if (Number.isNaN(r.price))
     return m(fr, 'Price is required and must be a number.', 'Le prix est requis et doit être un nombre.');
   if (r.price < 0) return m(fr, 'Price cannot be negative.', 'Le prix ne peut pas être négatif.');
+  if (!Number.isFinite(r.price) || r.price > 10_000_000)
+    return m(fr, 'Price must be $10,000,000 or less.', 'Le prix doit être de 10 000 000 $ ou moins.');
   return null;
 }
 

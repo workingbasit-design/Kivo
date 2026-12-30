@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimitDurable, ACTION_LIMIT } from '@/lib/rate-limit-durable';
 import { getLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
+import { validateProjectFields, MAX_PROJECT_PHASES } from '@/lib/project-validation';
 
 export type ProjectActionResult = { ok?: boolean; error?: string; id?: string };
 
@@ -38,6 +39,7 @@ export async function createProject(input: {
 
   const title = input.title.trim();
   if (!title) return { error: t(locale, 'projects.titleRequired') };
+  if (validateProjectFields(input)) return { error: t(locale, 'projects.invalidDetails') };
 
   if (input.customerId) {
     const c = await prisma.customer.findFirst({
@@ -81,6 +83,7 @@ export async function updateProject(
   const p = await prisma.project.findFirst({ where: { id, businessId }, select: { id: true } });
   if (!p) return { error: t(locale, 'track8.ruleNotFound') };
 
+  if (validateProjectFields(input)) return { error: t(locale, 'projects.invalidDetails') };
   const data: Record<string, unknown> = {};
   if (input.title !== undefined) {
     const title = input.title.trim();
@@ -130,7 +133,7 @@ export async function addPhase(projectId: string, name: string): Promise<Project
   });
   if (!p) return { error: t(locale, 'track8.ruleNotFound') };
   const clean = name.trim();
-  if (!clean) return { error: t(locale, 'projects.phaseNameRequired') };
+  if (!clean || clean.length > 120 || p.phases.length >= MAX_PROJECT_PHASES) return { error: t(locale, 'projects.phaseNameRequired') };
 
   const order = p.phases.reduce((m, ph) => Math.max(m, ph.order), -1) + 1;
   const phase = await prisma.projectPhase.create({
