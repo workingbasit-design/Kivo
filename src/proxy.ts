@@ -18,8 +18,12 @@ import { customerSessionCookieName, sessionCookieName } from '@/lib/session-cook
  *
  * Policy notes:
  * - script-src is nonce-only (no 'unsafe-inline'): the app's inline scripts
- *   carry the nonce; Next.js framework scripts are covered by the
- *   framework's own handling of the x-nonce request header.
+ *   carry the nonce. Next.js stamps its own inline framework/flight
+ *   scripts ONLY when the CSP itself is forwarded on the REQUEST headers
+ *   (it parses the nonce from there); x-nonce alone left every Next
+ *   inline script nonce-less, so CSP blocked them and hydration died
+ *   (2026-12-31 deep test P1, blank-render slug). nextWithNonce therefore
+ *   sets BOTH x-nonce and Content-Security-Policy on the request.
  * - style-src keeps 'unsafe-inline': React SSR emits `style=""` attributes
  *   and CSP nonces do not apply to style attributes - a nonce-only
  *   style-src would break rendering. Standard trade-off for React apps.
@@ -69,9 +73,12 @@ function withCsp(response: NextResponse, nonce: string, pathname: string): NextR
 }
 
 /** NextResponse.next() with the CSP nonce forwarded on the request headers. */
-function nextWithNonce(request: NextRequest, nonce: string): NextResponse {
+function nextWithNonce(request: NextRequest, nonce: string, pathname: string): NextResponse {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
+  // Next reads the nonce for its inline scripts from the CSP request
+  // header, not from x-nonce (2026-12-31 P1 fix, see policy notes above).
+  requestHeaders.set('Content-Security-Policy', buildCsp(nonce, pathname));
   return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
@@ -93,7 +100,7 @@ export function proxy(request: NextRequest) {
   const isCustomerRoute = pathname === '/customer' || pathname.startsWith('/customer/');
   if (isCustomerRoute) {
     if (customerCookie || isPublic) {
-      return withCsp(nextWithNonce(request, nonce), nonce, pathname);
+      return withCsp(nextWithNonce(request, nonce, pathname), nonce, pathname);
     }
     // No customer session and not a public customer route: send to customer login
     const url = request.nextUrl.clone();
@@ -107,7 +114,7 @@ export function proxy(request: NextRequest) {
     // bouncing a typo'd/dead link to /login (known since 2026-12-16).
     // Known app routes still redirect to /login?next= as before.
     if (!isKnownRoutePath(pathname)) {
-      return withCsp(nextWithNonce(request, nonce), nonce, pathname);
+      return withCsp(nextWithNonce(request, nonce, pathname), nonce, pathname);
     }
     const url = request.nextUrl.clone();
     url.pathname = '/login';
@@ -124,7 +131,7 @@ export function proxy(request: NextRequest) {
   // Authenticated users are bounced to /dashboard by the (auth) layout
   // below, which only redirects on a fully validated session.
 
-  return withCsp(nextWithNonce(request, nonce), nonce, pathname);
+  return withCsp(nextWithNonce(request, nonce, pathname), nonce, pathname);
 }
 
 export const config = {

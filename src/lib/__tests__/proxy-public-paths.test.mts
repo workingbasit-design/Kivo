@@ -226,3 +226,28 @@ test('known routes: every page.tsx top segment is in KNOWN_ROUTE_SEGMENTS', () =
   walk(appDir);
   assert.deepEqual(missing, []);
 });
+
+test('CSP nonce plumbing: CSP forwarded on request headers for Next inline scripts', () => {
+  // Regression (2026-12-31 deep test P1): proxy set x-nonce on the request
+  // and CSP only on the response. Next parses the nonce for its inline
+  // framework/flight scripts from the CSP REQUEST header, so every inline
+  // script shipped nonce-less, CSP blocked them, and hydration died
+  // (blank render in Firefox QA, Do later dead). Guard both headers.
+  const src = readFileSync(join(root, 'src/proxy.ts'), 'utf8');
+  assert.match(src, /requestHeaders\.set\('x-nonce', nonce\)/);
+  assert.match(src, /requestHeaders\.set\('Content-Security-Policy', buildCsp\(nonce, pathname\)\)/);
+  // script-src stays nonce-only: never weaken to unsafe-inline.
+  const scriptLine = src.split('\n').find((l) => l.includes('`script-src')) ?? '';
+  assert.doesNotMatch(scriptLine, /unsafe-inline/);
+});
+
+test('subcontractor cap error names the cap in EN and FR', () => {
+  // Regression (2026-12-31 deep test): huge-rate cap rejected correctly
+  // but the form rendered the generic save error in both locales.
+  const frag = readFileSync(join(root, 'src/lib/i18n/fragments/subcontractors.ts'), 'utf8');
+  assert.match(frag, /rateTooLarge: 'That hourly rate is too large/);
+  assert.match(frag, /rateTooLarge: 'Ce taux horaire est trop élevé/);
+  const form = readFileSync(join(root, 'src/components/SubcontractorForm.tsx'), 'utf8');
+  assert.match(form, /r\.error === 'invalidRate'/);
+  assert.match(form, /L\('rateTooLarge'\)/);
+});

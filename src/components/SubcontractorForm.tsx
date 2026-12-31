@@ -42,7 +42,19 @@ export default function SubcontractorForm({
         ? await updateSubcontractor(initial.id, { name, phone, email, defaultRate: rate, note })
         : await createSubcontractor({ name, phone, email, defaultRate: rate, note });
       if (!r.ok) {
-        setMsg(r.error === 'hasPayouts' ? L('deleteBlocked') : L('saveError'));
+        // Name the actual problem (2026-12-31 deep test): the Dec 30 rate
+        // cap rejected correctly but rendered the generic save error.
+        setMsg(
+          r.error === 'invalidRate'
+            ? L('rateTooLarge')
+            : r.error === 'invalidName'
+              ? L('nameRequired')
+              : r.error === 'invalidContact'
+                ? L('contactInvalid')
+                : r.error === 'tooMany'
+                  ? L('tooMany')
+                  : L('saveError'),
+        );
         return;
       }
       toast.success(L('saved'));
